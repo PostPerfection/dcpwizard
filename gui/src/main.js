@@ -1362,6 +1362,7 @@ async function openDcp(dir) {
     const cplPath = dir + '/' + cpls[0].file_path;
     loadTimelineFromCpl(cplPath);
   }
+  switchView("reels");
 }
 
 document.getElementById("btn-open-dcp")?.addEventListener("click", async () => {

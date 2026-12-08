@@ -719,8 +719,8 @@ def test_the_reels_view_lists_the_reels_and_follows_playback(window, two_reel_dc
         lambda: session.find(".recent-retitle"),
         REACTION_TIMEOUT_SECONDS,
     )
+    # an opened DCP shows in the Reels view, the view that follows its playback
     choose_in_dialog(window, "#btn-open-dcp", two_reel_dcp.directory)
-    window.press(REELS_CHORD)
     wait_for_view(session, REELS_VIEW)
 
     assert listed_segments(session, "picture", reels) == expected_segments(
