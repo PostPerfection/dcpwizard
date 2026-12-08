@@ -29,6 +29,7 @@
 - **A picture dropped on empty timeline track snaps**: it snaps to a clip edge or the playhead the way a dragged clip does.
 
 ### Fixed
+- **The timeline follows the project's DCP**: while the preview plays the DCP beside the project, the reels view ruler and the timeline playhead follow it, and a click on either ruler seeks it.
 - **Clicks stop working during playback on a computer with only an NVIDIA GPU** (guikit): under X11, WebKit drew the page through NVIDIA's EGL, which leaked a sync file per frame until the page ran out of open files and stopped answering clicks while the picture kept playing. With an NVIDIA GPU and the app on X11, the page now loads Mesa's EGL, and GTK still draws the preview on the NVIDIA card through GLX. Under Wayland with the display on the NVIDIA card nothing changes. Setting `__EGL_VENDOR_LIBRARY_FILENAMES` yourself still wins.
 - **The job log counts each GPU-encoded frame once**: the `Frames on the device` line showed twice the frames the GPU encoded, such as 48 of 24.
 - **Playback at Full shows the picture when the GPU stops returning frames**: with GPU encoding on, a Full decode that gets no frame back from the GPU for two seconds switches to the CPU, and playback stays on the CPU until the app restarts. Before, the picture stayed black while the sound played. The terminal log names the GPU's error on a `grok:` line.
@@ -65,6 +66,7 @@
 - **The six-channel input order no longer scrambles an upmix or a channel set**: with L, R, C, Ls, Rs, LFE picked, the wrap reordered the upmix's 5.1 and a channel set already routed by file name a second time, so the LFE sound went to Ls, Ls to Rs and Rs to LFE. The order describes a plain six-channel WAV, so `create --audio-input-order lrc-ls-rs-lfe` is now refused beside `--upmix` and a channel WAV directory, and the GUI refuses it beside the upmix and a channel set. While either is set the GUI greys out Input channel order at DCP with Not used: the stereo upmix places the channels itself, or a channel set. A project saved with the alternate order beside either keeps the select editable and shows the refusal under it, so it can be set back to DCP. `channel_placement::ChannelPlacement` decides these pairs and the map's for both front ends.
 
 ### Changed
+- **Preview plays the DCP beside the project**: with no asset or package picked, Preview plays the DCP named like the project file beside it, also one built outside the app, so it no longer needs Open DCP. The Preview tooltip names what a press plays, such as `Preview the DCP Film` or `Preview clip.mov`.
 - **Grok 21**: the builds link grok v21.2.0, whose library is `libgrokj2k.so.3` on Linux and `libgrokj2k.3.dylib` on macOS. The packages carry and load it under that name, and the GPU build scripts and `run-gpu-gui.py` look for it in a grok install.
 - **Preview in container sits under Resolution**: the checkbox moved from the end of Source Picture to the Picture group, under Resolution.
 - **The disk figure in the status bar says what it measures**: its tooltip reads Free disk space on the drive of the output folder, with the folder and the free and total bytes.

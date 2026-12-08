@@ -2885,3 +2885,79 @@ def test_cancel_stops_a_running_validation(window, two_reel_dcp, tmp_path):
     assert session.property("#verify-cancel", "hidden") is True
     assert session.property("#verify-progress-section", "hidden") is True
     assert session.property(SAVE_REPORT_BUTTON, "disabled") is True
+
+
+PREVIEW_POSITION = """
+return window.__TAURI_INTERNALS__.invoke("preview_get_metadata").then((text) => JSON.parse(text).position);
+"""
+TICK_LEFT_PERCENT = """
+return parseFloat(document.getElementById(arguments[0]).style.left);
+"""
+BUILT_DCP_TOOLTIP_PREFIX = f"Preview the DCP {FIXTURE_TITLE}"
+SEEK_TOLERANCE_PERCENT = 5
+
+
+def test_a_project_previews_the_dcp_beside_it_and_its_timeline_follows_and_seeks_it(window, tmp_path):
+    session = window.session
+    # the CLI build leaves no record of a finished build in the app
+    package = create_package(tmp_path).parent
+    project_path = package.with_name(f"{package.name}.{PROJECT_WIZARD}")
+
+    wait_until(
+        "the project file handling never started",
+        lambda: session.execute(RECENT_LIST_STORED),
+        PAGE_TIMEOUT_SECONDS,
+    )
+    save_in_dialog_by_chord(window, NEW_PROJECT_CHORD, project_path)
+    wait_for_status(session, f"Saved {project_path}", REACTION_TIMEOUT_SECONDS)
+    choose_in_dialog(window, "#import-video", tmp_path / "source.mov")
+    wait_until(
+        "the picture never reached the timeline",
+        lambda: len(session.execute(CLIP_TITLES)) == 1,
+        OPEN_TIMEOUT_SECONDS,
+    )
+    window.press(SAVE_PROJECT_CHORD)
+    wait_for_status(session, f"Saved {project_path}", REACTION_TIMEOUT_SECONDS)
+
+    window.click("#btn-project-menu")
+    choose_in_dialog(window, "#btn-project-open", project_path)
+    wait_for_status(session, f"Opened {project_path.name}", REACTION_TIMEOUT_SECONDS)
+    wait_until(
+        "Preview never offered the DCP beside the project",
+        lambda: session.property("#btn-preview", "disabled") is False,
+        REACTION_TIMEOUT_SECONDS,
+    )
+    assert session.attribute("#btn-preview", "title").startswith(BUILT_DCP_TOOLTIP_PREFIX)
+    editor_playhead_at_start = session.execute(EDITOR_PLAYHEAD_LEFT)
+
+    window.press(REELS_CHORD)
+    wait_for_view(session, REELS_VIEW)
+    window.click("#btn-preview")
+    wait_until(
+        "the preview never reported a duration",
+        lambda: reported_duration(session) > 0,
+        PREVIEW_TIMEOUT_SECONDS,
+    )
+    assert preview_title(session).endswith(package.name)
+    wait_until(
+        "the reels ruler never followed the playing DCP",
+        lambda: (session.execute(PLAYHEAD_LEFT) or 0) > 0,
+        PLAYHEAD_TIMEOUT_SECONDS,
+    )
+    wait_until(
+        "the timeline editor never followed the playing DCP",
+        lambda: session.execute(EDITOR_PLAYHEAD_LEFT) != editor_playhead_at_start,
+        PLAYHEAD_TIMEOUT_SECONDS,
+    )
+
+    session.execute(PREVIEW_PLAY_PAUSE)
+    wait_until("the preview never paused", lambda: session.execute(PREVIEW_PAUSED), REACTION_TIMEOUT_SECONDS)
+    assert session.execute(MARK_TICK, SEEK_TICK_LEFT_PERCENT, SEEK_TICK_ID) is not None, "the ruler has no tick"
+    tick_percent = session.execute(TICK_LEFT_PERCENT, SEEK_TICK_ID)
+    window.click(f"#{SEEK_TICK_ID}")
+    duration = reported_duration(session)
+    wait_until(
+        f"a click on the reels ruler at {tick_percent}% never seeked the DCP there",
+        lambda: abs((session.execute(PREVIEW_POSITION) or 0) / duration * 100 - tick_percent) < SEEK_TOLERANCE_PERCENT,
+        REACTION_TIMEOUT_SECONDS,
+    )

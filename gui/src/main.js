@@ -7,7 +7,7 @@ import { revealItemInDir } from "@tauri-apps/plugin-opener";
 import { open as _open, save, confirm as tauriConfirm, message as tauriMessage } from "@tauri-apps/plugin-dialog";
 import { readTextFile } from "@tauri-apps/plugin-fs";
 import { initPreview, loadKeepingTransport, previewSeekOnceLoaded, previewDcp, previewFile, previewTimeline, watchPreviewTimelinePosition, previewNeedsContentKeys, coverPreviewSurface, uncoverPreviewSurface, PREVIEW_SHORTCUTS, isPreviewVisible, stopPreview, setPreviewCrop, setPreviewSubtitleFile, setPreviewCaptionFile, watchPreviewShown, setPreviewPictureFilters, setPreviewContentOutline, previewTakesPictureFilters } from "../../extern/guikit/src/preview.js";
-import { previewTarget, previewButtonEnabled, sourcePreviewTarget, PREVIEW_KIND_SOURCE } from "../../extern/guikit/src/preview-target.js";
+import { previewTarget, previewButtonEnabled, previewButtonTitle, sourcePreviewTarget, PREVIEW_KIND_SOURCE } from "../../extern/guikit/src/preview-target.js";
 import { verifyTarget } from "./verify-target.js";
 import { progressDisplay } from "./progress-format.js";
 import { markerSpecs } from "./marker-specs.js";
@@ -43,7 +43,7 @@ import {
 import { acceptTimelineEdit } from "./timeline-edit.js";
 import { containerViewRefusal } from "./container-view.js";
 import { builtTimelineWire, clipTrimSpecs, previewTimelineWire, sourceLengthFields, stillLengthSpec, timelineRequestFields, withChannelSets, withClipTrims, withProbedLength, withStillLength } from "./composition-timeline.js";
-import { initShortcuts } from "../../extern/guikit/src/shortcuts.js";
+import { initShortcuts, setActionButtonTooltip } from "../../extern/guikit/src/shortcuts.js";
 import { rememberFinishedBuild, finishedBuildRequest, forgetFinishedBuild } from "../../extern/guikit/src/finished-builds.js";
 import { SHARED_BINDINGS, THEME_SHORTCUT, POST_BUILD_SHORTCUTS, sidebarViewShortcuts } from "../../extern/guikit/src/shared-shortcuts.js";
 import { askForText } from "../../extern/guikit/src/text-dialog.js";
@@ -831,6 +831,8 @@ initTimelineEditor(document.getElementById("timeline-editor"), {
   },
   playTimeline,
   seekTimeline: previewSeekOnceLoaded,
+  previewShowsBuiltPackage: previewShowsProjectPackage,
+  seekBuiltPackage: seekProjectPackage,
   loadKeepingTransport,
 });
 
@@ -2256,8 +2258,17 @@ function applyPreviewSelection() {
   });
 }
 
+// the package this project built, or the one named like the project file beside it
+function projectPackage() {
+  return finishedBuild?.packagePath ?? packageBesideProject;
+}
+
+function previewShowsProjectPackage() {
+  return previewShownPath !== null && previewShownPath === projectPackage();
+}
+
 function previewTargetInput() {
-  return { selectedPreview, builtPackage: finishedBuild?.packagePath ?? null };
+  return { selectedPreview, builtPackage: projectPackage() };
 }
 
 function previewCurrentTarget() {
@@ -2419,23 +2430,38 @@ async function previewClipSourceAt(frame, { paused }) {
   return true;
 }
 
-// nothing happens while the preview plays no clip
+// the project's package plays the timeline's frames at the edit rate
+function seekProjectPackage(frame) {
+  return previewSeekOnceLoaded(frame / timelineEditRate());
+}
+
+// nothing happens while the preview plays neither a clip nor the project's package
 setProjectTimelineSeeker((frame) => {
   if (previewedClipIndex !== null) loadKeepingTransport((options) => previewClipSourceAt(frame, options));
+  else if (previewShowsProjectPackage()) seekProjectPackage(frame);
 });
 
 const TIMELINE_PLAYHEAD_POLL_MILLISECONDS = 250;
 
 // a playhead before the clip's in point still sets the in point from the source frame under it
+function previewTimelineFrame(positionSeconds) {
+  if (previewedClipIndex !== null) {
+    const timeline = activeTimeline();
+    const [numerator, denominator] = clipRate(timeline.clips[previewedClipIndex]);
+    const sourceFrame = Math.round((positionSeconds * numerator) / denominator);
+    return timelineFrameAtSourceFrame(timeline, previewedClipIndex, sourceFrame);
+  }
+  if (previewShowsProjectPackage()) return Math.round(positionSeconds * timelineEditRate());
+  return null;
+}
+
 async function followPreviewOnTimeline() {
-  if (previewedClipIndex === null || !isPreviewVisible()) return;
+  if (!isPreviewVisible() || (previewedClipIndex === null && !previewShowsProjectPackage())) return;
   // the player is not running
   const positionSeconds = await invoke("preview_get_position").catch(() => null);
-  if (positionSeconds === null || previewedClipIndex === null) return;
-  const timeline = activeTimeline();
-  const [numerator, denominator] = clipRate(timeline.clips[previewedClipIndex]);
-  const sourceFrame = Math.round((positionSeconds * numerator) / denominator);
-  const frame = timelineFrameAtSourceFrame(timeline, previewedClipIndex, sourceFrame);
+  if (positionSeconds === null) return;
+  const frame = previewTimelineFrame(positionSeconds);
+  if (frame === null) return;
   setEditorPlayhead(frame);
   setProjectTimelinePlayhead(frame);
 }
@@ -3688,6 +3714,7 @@ async function refreshFinishedBuild() {
     forgetFinishedBuild(FINISHED_BUILDS_KEY, finishedBuild.packagePath);
     finishedBuild = null;
   }
+  if (packageBesideProject && !(await existsInScope(packageBesideProject))) packageBesideProject = null;
   updateToolbarState();
 }
 
@@ -3696,7 +3723,9 @@ setInterval(refreshFinishedBuild, FINISHED_BUILD_CHECK_MILLISECONDS);
 function updateToolbarState() {
   updateBuildButton();
   const previewBtn = document.getElementById("btn-preview");
-  if (previewBtn) previewBtn.disabled = !previewButtonEnabled(previewTarget(previewTargetInput()), previewShownPath, previewPlaybackEnded);
+  const target = previewTarget(previewTargetInput());
+  if (previewBtn) previewBtn.disabled = !previewButtonEnabled(target, previewShownPath, previewPlaybackEnded);
+  setActionButtonTooltip("preview", previewButtonTitle(target, "DCP"));
   refreshMarkerFromPlayerButtons();
 }
 
