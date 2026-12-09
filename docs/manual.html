@@ -139,15 +139,15 @@
     <h2 id="build">Build a DCP</h2>
     <h3>In the app</h3>
     <ol>
-        <li>Open Project. Drag your video onto Assets, or press + Video. It is placed on the Timeline.</li>
+        <li>Open Project. Drag your video onto Assets, or press + Video. For a folder of frames, press + Image sequence. It is placed on the Timeline.</li>
         <li>If the sound is a separate file, press + Audio and pick it. See <a href="#sound">Sound</a> if you have one file per channel.</li>
         <li>In Properties, type a Title.</li>
-        <li>Under Output, pick a Folder.</li>
+        <li>Under Output, pick a Folder. Leave it empty to use Default Output Directory from Settings.</li>
         <li>Press Build DCP.</li>
     </ol>
-    <p>The DCP is written to a new folder inside Folder, named after the title. Progress shows in Jobs.</p>
+    <p>The DCP is written to a new folder inside Folder, named after the title. Tick Use ISDCF name, under Title, to name it after the ISDCF name instead. Progress shows in the bar at the bottom of the window and in Jobs. When the build finishes, that bar has Play, Queue, Inspect and Reveal.</p>
     <p>If a setting looks wrong, the app shows a hint before it starts. Press Build anyway or Go back.</p>
-    <p>When you import a video, the app reads its size, frame rate and colour, and fills in the Picture settings for you. The line under Properties, Picture shows what it found. Fields it filled have a dashed bar on the left. A field you change yourself is never overwritten. A 23.976 fps video becomes a 24 fps DCP, and 29.97 becomes 30.</p>
+    <p>When you import a video, the app reads its size, frame rate and colour, and fills in the Picture settings for you. The line under Properties, Picture shows what it found. Fields it filled have a dashed bar on the left. A field you change yourself is never overwritten. A 23.976 fps video becomes a 24 fps DCP, and 29.97 becomes 30. The picture then plays 0.1% faster and the sound is sped up to match, as the hint under Frame Rate says.</p>
     <figure class="shot">
         <img src="manual/project.png" width="2400" height="1720" alt="Project, with movie.mov and trailer.mov on the timeline's picture track, trailer.mov trimmed to start at 00:00:01:00, mix.wav on the sound track, and the title My Film.">
     </figure>
@@ -165,7 +165,7 @@
     <h3>Add a clip</h3>
     <p>Every video you import goes on the end of the Picture row. To place one yourself, drag it from Assets onto a row:</p>
     <ul>
-        <li>Drop it on a clip to put it right after that clip.</li>
+        <li>Drop it on a clip to put it right after that clip. If another clip already starts there, nothing happens.</li>
         <li>Drop it on empty space to put it where you dropped it.</li>
         <li>Drop it on the empty row at the top to start a new layer.</li>
     </ul>
@@ -173,14 +173,14 @@
     <ol>
         <li>Click the clip.</li>
         <li>Type In and Out as timecodes in the clip's own file, such as <code>00:00:02:00</code> for 2 seconds in. Or play the preview to the frame you want and press Set in from playhead or Set out from playhead.</li>
-        <li>To move the clip, drag it along its row, or onto another row.</li>
+        <li>To move the clip, drag it along its row or onto another row, or type its Start on the timeline. Dropped on another clip, it goes before or after that clip, whichever edge is nearer, and the later clips move right.</li>
     </ol>
-    <p>The trim cuts the sound with the picture. With only one clip, Trim off the head and Trim off the tail in Properties, Trim &amp; Stills do the same as In and Out, and take <code>2s</code> or <code>48f</code>.</p>
-    <p>Remove deletes the selected clip. Two clips cannot overlap on one row. For a clip on a layer, Opacity sets how much of it shows.</p>
+    <p>The trim cuts the clip's own sound with the picture. With several clips, a WAV that covers the whole timeline plays as it is and is not cut. With only one clip, Trim off the head and Trim off the tail in Properties, Trim &amp; Stills do the same as In and Out, and take <code>2s</code> or <code>48f</code>.</p>
+    <p>Remove from timeline takes the selected clip off the timeline. Two clips cannot overlap on one row. For a clip on a layer, Opacity sets how much of it shows.</p>
     <p>− and + zoom the timeline. Click the ruler to move the preview there. Tick Play whole timeline to have Preview play the timeline instead of the clip's file.</p>
     <h3>Put a logo or title over the film</h3>
     <ol>
-        <li>Make a PNG the size of the film's frame, with the logo where you want it and the rest transparent. A smaller image is scaled up to fill the frame.</li>
+        <li>Make a PNG the size of the film's frame, with the logo where you want it and the rest transparent. An image of another size is scaled to fit inside the frame with its shape kept, and the rest is transparent.</li>
         <li>Press + Video and pick the PNG. It goes on the end of the Picture row. Drag it onto the empty row at the top of the Timeline to make it Layer 1.</li>
         <li>Drag it to where it should start. A still lasts 5 seconds. Click it and change Out to make it longer or shorter.</li>
         <li>Set Opacity, from 0 to 100, if it should be see-through.</li>
@@ -196,19 +196,19 @@
     <ul>
         <li>Every clip must have the same frame rate as the first one. Convert a clip at another rate before you import it.</li>
         <li>These are not available: Burn subtitles into the picture, Right-eye video, DCI HDR, generic tone mapping and picture fades.</li>
-        <li>A JPEG 2000 clip can only go on the Picture row.</li>
+        <li>A JPEG 2000 clip can only go on the Picture row, and no layer clip can sit over it.</li>
     </ul>
     <p>To make more than one CPL in a project, press + CPL above the timeline. Each CPL has its own timeline, and Build DCP builds the one selected.</p>
 
     <h2 id="properties">Properties</h2>
     <p>Properties holds every build setting, in these groups:</p>
     <ul>
-        <li>DCP: Title, Content Kind, Standard and Delivery profile.</li>
+        <li>DCP: Title, Use ISDCF name, Content Kind, Standard and Delivery profile.</li>
         <li>Output: the folder the DCP goes in.</li>
-        <li>Picture: Resolution, Frame Rate, Bandwidth, Quality and Source colour space.</li>
+        <li>Picture: Resolution, Preview in container, Frame Rate, Bandwidth, Quality and Source colour space.</li>
         <li>Source Picture: crop, auto-crop, deinterlace, denoise, rotate, flip, scale and offset. See <a href="#picture-placement">Picture size and position</a>.</li>
         <li>Audio: see <a href="#sound">Sound</a>.</li>
-        <li>Naming and metadata: the parts of the ISDCF name, the audio language and the mastering details.</li>
+        <li>Naming and metadata: the parts of the ISDCF name, the audio language, the ratings and the mastering details.</li>
         <li>Trim &amp; Stills: trims, still length and picture fades.</li>
         <li>Options: Encrypt and Validate after build.</li>
         <li>3D: a right-eye video for a 3D DCP.</li>
@@ -225,8 +225,8 @@
     <h2 id="sound">Sound</h2>
     <p>Pick the case that matches your files.</p>
     <h3>The sound is in the video</h3>
-    <p>There is nothing to do. The Sound row shows "embedded" under the clip, and the build uses the video's sound. A stereo mix stays stereo in the DCP. To make 5.1 from it, set Properties, Audio, Upmix stereo to 5.1 to Variant A or Variant B. A splits the sound by frequency, B keeps the stereo as it is and adds delayed surrounds.</p>
-    <p>If the video has no sound, the Sound row is empty. Add the sound with + Audio as below.</p>
+    <p>There is nothing to do. The Sound row shows "embedded" under the clip, and the build uses the video's sound. A stereo mix stays stereo in the DCP. To make 5.1 from it, set Properties, Audio, Upmix stereo to 5.1 to Variant A or Variant B. A splits the sound by frequency. B keeps the stereo as it is, adds delayed surrounds, and makes C and LFE from L and R.</p>
+    <p>If the video has no sound, the Sound row shows "no sound" under the clip. Add the sound with + Audio as below.</p>
     <h3>One WAV with every channel</h3>
     <ol>
         <li>Press + Audio and pick the WAV.</li>
@@ -242,12 +242,12 @@
     <p>The app reads the channel from the last part of each file name, after the last <code>_</code>, <code>.</code>, <code>-</code> or space. Upper or lower case does not matter. It knows L, R, C, LFE, Ls, Rs, Lc, Rc, BsL, BsR, HI and VI. It also reads Left, FL, Right, FR, Centre, Center and FC as L, R and C, Sub as LFE, SL and Lss as Ls, SR and Rss as Rs, Lrs and Lsr as BsL, Rrs and Rsr as BsR, and VIN as VI.</p>
     <ul>
         <li><code>film_L.wav</code> and <code>film_left.wav</code> go on L. <code>film_Rs.wav</code> goes on Rs.</li>
-        <li><code>film_surround_l.wav</code> goes on L, not Ls, because only the last part, <code>l</code>, counts. Rename it to <code>film_Ls.wav</code>, or move it in the grid.</li>
+        <li><code>film_surround_l.wav</code> reads as L, not Ls, because only the last part, <code>l</code>, counts. It also does not join the other files, because the rest of its name is <code>film_surround</code>. Rename it to <code>film_Ls.wav</code> before importing.</li>
     </ul>
     <p>The files are joined only if the rest of the name is the same, <code>film</code> here. A file named only by its channel, such as <code>FL.wav</code> or <code>LFE.wav</code>, also counts, and those files join into one sound named after their folder.</p>
     <p>Any other ending, such as <code>film_SW.wav</code> or <code>reel_1.wav</code>, is not recognised. That file goes on C, and the status bar tells you. Leave it there and it is mixed into the centre channel. So <code>reel_1.wav</code> to <code>reel_6.wav</code> all start on C. Either rename them before importing, for example to <code>reel_L.wav</code>, <code>reel_R.wav</code> and so on, or move each one in the grid as below.</p>
     <h3 id="mapping">Choose each file's channel</h3>
-    <p>Channel mapping is a grid in Properties. Scroll Properties down to the Audio group, after Source Picture. Each row is one of your files, named on the left, or one channel of a multichannel WAV. Each column is a channel of the DCP, labelled L, R, C, LFE, Ls, Rs and so on, and the columns from Lc to VI sit on a second line under each row. A dotted cell shows where a row goes now. It reads auto. Leave a row empty to keep that route.</p>
+    <p>Channel mapping is a grid in Properties. Scroll Properties down to the Audio group, after Source Picture. Each row is one of your files, named on a line above its cells, or one channel of a multichannel WAV. Each column is a channel of the DCP, labelled L, R, C, LFE, Ls, Rs and so on, and the columns from Lc to VI sit on a second line under each row. A dotted cell shows where a row goes now. It reads auto. Leave a row empty to keep that route.</p>
     <ol>
         <li>Find the row of the file you want to move.</li>
         <li>Click the cell in the column it should go to. The cell shows 0, which means it goes there at full level. The dotted cell in that row goes plain, because the row now goes only where you clicked.</li>
@@ -259,7 +259,7 @@
     <p>Do this for every row in the wrong place, one row at a time. For <code>film_SW.wav</code>, click its LFE cell. To make the left surround 3 dB quieter, type -3 in the Ls cell of the <code>film_Ls.wav</code> row. For <code>reel_1.wav</code> to <code>reel_6.wav</code>, click one cell per row in the order your mix uses: row 1 on L, row 2 on R, and so on.</p>
     <p>If the text under the grid says "Typed gains are off", set Upmix stereo to 5.1 to Off and Input channel order to DCP. Neither is needed for one WAV per channel.</p>
     <h3>Sound for one clip only</h3>
-    <p>Drag a WAV from Assets onto the Sound row under that clip. The ✕ on it removes it, and the clip goes back to its own sound. A WAV made of one file per channel always covers the whole timeline.</p>
+    <p>The first WAV you import covers the whole timeline, and a WAV dropped on the Sound row replaces it. Press the ✕ on that sound first, then drag a WAV from Assets onto the Sound row under the clip. The ✕ on it removes it, and the clip goes back to its own sound. A WAV made of one file per channel always covers the whole timeline.</p>
     <h3 id="gain">Set the loudness</h3>
     <p>Get the channels right first. The loudness is measured after Channel mapping.</p>
     <ol>
@@ -281,7 +281,7 @@
     <h3>From a terminal</h3>
 <pre>dcpwizard create --title "My Film" --video movie.mov --output ./dcp \
   --audio ./stems --audio-map "1:L,2:R,3:C,4:LFE,5:Ls,6:Rs"</pre>
-    <p>A folder given to <code>--audio</code> is read like several WAVs picked in the app. In <code>--audio-map</code>, 1 is the first row of the app's grid, 2 the second, and so on.</p>
+    <p>A folder given to <code>--audio</code> is read like several WAVs picked in the app, except that every WAV in it joins, whatever the rest of its name. In <code>--audio-map</code>, 1 is the first row of the app's grid, 2 the second, and so on.</p>
 
     <h2 id="picture-placement">Picture size and position</h2>
     <h3>In the app</h3>
@@ -290,8 +290,8 @@
         <li>Scale sizes the picture against the container with its aspect kept. 100 fits the container, under 100 leaves wider black bands, over 100 crops the edges.</li>
         <li>Offset X and Y move the picture right and down in container pixels. Negative values move it left and up.</li>
         <li>The line under Auto-crop shows the size and position the build will use.</li>
-        <li>Preview in container plays the preview through the build's picture filters, so it shows the frame the build writes. It is off by default. A JPEG 2000 source cannot use it.</li>
     </ul>
+    <p>Preview in container, under Picture, plays the preview through the build's picture filters, so it shows the frame the build writes. It is off by default. It is greyed out for a JPEG 2000 source, and while any clip sits on a layer.</p>
     <h3>From a terminal</h3>
 <pre>dcpwizard create --title "My Film" --video movie.mov --output ./dcp \
   --picture-scale 90 --picture-offset 0,-20</pre>
@@ -303,7 +303,7 @@
         <li>Set up Properties.</li>
         <li>Press Save as preset… beside Delivery profile and give it a name.</li>
     </ol>
-    <p>Saved presets appear under Saved in the Delivery profile list. Picking one sets its fields and marks them. A field you then edit keeps your value. Delete preset removes the one picked. Export… writes every preset to one file, and Import… adds them on another machine. Presets are stored in <code>presets.json</code> beside the settings file.</p>
+    <p>Saved presets appear under Saved in the Delivery profile list. Picking one sets its fields and marks them. A field you then edit keeps your value. Delete preset removes the one picked. Export… writes every preset to one file, and Import… adds them on another machine, and replaces a saved preset with the same name. Presets are stored in <code>presets.json</code> beside the settings file.</p>
     <h3>From a terminal</h3>
 <pre>dcpwizard create --title "My Film" --video movie.mov --output ./dcp --preset Festival</pre>
     <p>A flag you give wins over the preset. <code>--preset</code> and <code>--profile</code> cannot be used together.</p>
@@ -334,7 +334,7 @@ dcpwizard create --title "My Film" --video movie.mov --output ./dcp \
     <h2 id="kdm">Make a KDM</h2>
     <h3>In the app</h3>
     <ol>
-        <li>Open Encryption &amp; KDM. Under Make a KDM, pick the encrypted DCP. CPL ID and Content Title fill in.</li>
+        <li>Open Encryption &amp; KDM. Under Make a KDM, pick the encrypted DCP. CPL ID and Content Title fill in. For a package with several CPLs, pick one in Composition.</li>
         <li>In Recipient Certificate, pick the cinema's certificate. The cinema or its server supplier sends it, usually as a <code>.pem</code> file.</li>
         <li>In Keys File, pick the keys file you saved when you built the DCP.</li>
         <li>Pick the Valid From and Valid To dates and times, and an output folder.</li>
@@ -345,7 +345,7 @@ dcpwizard create --title "My Film" --video movie.mov --output ./dcp \
     <p>A DKDM is a KDM made for your own copy of DCP Wizard. With it you can make KDMs for cinemas later without the keys file, see <a href="#dkdm">Re-wrap a DKDM</a>.</p>
     <ol>
         <li>Once, in Settings, Certificates, press Create recipient certificate…. See <a href="#cert">Export the recipient certificate</a>.</li>
-        <li>Follow the steps above, but tick DKDM for this machine. Recipient Certificate fills in with your own certificate.</li>
+        <li>Follow the steps above, but tick DKDM for this machine before you pick the output folder. Recipient Certificate fills in with your own certificate.</li>
         <li>Press Make KDM. The file is named <code>dkdm.xml</code>.</li>
     </ol>
     <figure class="shot">
@@ -388,7 +388,7 @@ dcpwizard create --title "My Film" --video movie.mov --output ./dcp \
     <h2 id="cert">Export the recipient certificate</h2>
     <h3>In the app</h3>
     <ol>
-        <li>In Settings, Certificates, press Create recipient certificate… and pick a folder. This needs the signing chain. If DCP-o-matic is on this machine, press Import from DCP-o-matic… instead to copy its decryption certificate and key.</li>
+        <li>In Settings, Certificates, press Create recipient certificate…, type a name for this machine and pick a folder. This needs the signing chain. If DCP-o-matic is on this machine, press Import from DCP-o-matic… instead to copy its decryption certificate and key.</li>
         <li>Press Export certificate… and send the file to the QC software.</li>
     </ol>
     <p>The exported file holds the public certificate only. Anyone with it, such as a distributor or the maker of a QC tool, can make KDMs and DKDMs that this copy of DCP Wizard opens.</p>
@@ -424,12 +424,14 @@ dcpwizard batch move 3 --before 2</pre>
     <h3>In the app</h3>
     <ol>
         <li>Open Verify. It starts on the package you last played, opened or built. Select DCP… picks another.</li>
+        <li>Tick Inspect MXF essence to check the picture frames too. It is off by default.</li>
         <li>Press Validate.</li>
     </ol>
     <p>It runs the strict SMPTE check, then the Bv2.1 profile check, and lists every error and warning below. A package with only warnings passes. Cancel stops the run.</p>
     <p>Also on Verify:</p>
     <ul>
-        <li>Inspect MXF essence reads every picture frame and names the largest against the DCI cap. It takes about as long as reading the picture file once.</li>
+        <li>Inspect MXF essence reads every picture frame. It warns when the largest frame is within 5% of the DCI cap and fails the package when it is over. It takes about as long as reading the picture file once.</li>
+        <li>Verify hashes, on by default, checks every file against the hash in the PKL.</li>
         <li>Save report… writes the findings as HTML. On Linux, Save PDF… writes a PDF.</li>
         <li>After a build, Inspect at the bottom of the window opens Verify on the new DCP and validates it.</li>
     </ul>
@@ -441,9 +443,10 @@ dcpwizard verify "./dcp/My Film" --strict --progress</pre>
 
     <h2 id="timeline">See the reels of a package</h2>
     <h3>In the app</h3>
-    <p>Press Open DCP on Project and pick a package, then open Reels &amp; Timeline. Picture and Sound show one block per reel of the first CPL. Click the ruler or a track to move the preview there. With no package open, it shows the project's reels.</p>
+    <p>Press Open DCP and pick a package. Reels &amp; Timeline opens on it. Picture, Sound and Subtitle show one block per reel of the first CPL. Click the ruler or a track to move the preview there. With no package open, it shows the project's reels.</p>
     <h3>From a terminal</h3>
 <pre>dcpwizard info "./dcp/Two Reels"</pre>
+    <p>It prints the number of reels, not the reels themselves.</p>
 
     <h2 id="play">Play a package</h2>
     <h3>In the app</h3>
@@ -460,7 +463,7 @@ dcpwizard verify "./dcp/My Film" --strict --progress</pre>
     <ol>
         <li>Click Tools in the sidebar and go to Encode to JPEG 2000.</li>
         <li>Pick the folder of images as Input, and an Output Directory.</li>
-        <li>Set Bandwidth (Mbps) and press Encode.</li>
+        <li>Set Resolution, Bandwidth (Mbps) and Frame Rate, and press Encode. Resolution starts on 2K, so pick 4K for 4K frames.</li>
     </ol>
     <p>The results box shows the percent encoded while it runs. The JPEG 2000 files go in a <code>j2k</code> folder inside the output.</p>
     <h3>From a terminal</h3>
@@ -498,7 +501,7 @@ dcpwizard verify "./dcp/My Film" --strict --progress</pre>
         <li>Pick the Source DCP folder and the Destination.</li>
         <li>Press Copy DCP.</li>
     </ol>
-    <p>Pick a folder on the drive as Destination. The DCP is copied into it in a folder of its own name. Each file is read back and compared with the original, and the copy fails and names the file if one differs. To check the copy as a DCP too, <a href="#verify">validate</a> it.</p>
+    <p>Pick a folder on the drive as Destination. The DCP is copied into it in a folder of its own name. Each file is read back and compared with the original, and the copy fails and names the file if one differs. The copy does not start if the drive has too little free space. Cancel stops it and leaves the partial copy on the drive. To check the copy as a DCP too, <a href="#verify">validate</a> it.</p>
     <h3>From a terminal</h3>
 <pre>dcpwizard copy --src "./dcp/My Film" --dst ./drive</pre>
 
@@ -511,13 +514,14 @@ dcpwizard verify "./dcp/My Film" --strict --progress</pre>
     <p>Verify checks that the DCP meets the standards. QC Report checks the content, such as the loudness against the trailer and advert limits. The report is an HTML file next to the DCP folder, named after it with <code>.qc.html</code> on the end.</p>
     <h3>From a terminal</h3>
 <pre>dcpwizard report --dcp "./dcp/My Film" -o report.html</pre>
+    <p>Add <code>--scan-picture</code> to find black and frozen runs. It decodes every frame, so it takes hours for a feature.</p>
 
     <h2 id="srt">Convert SRT to SMPTE subtitles</h2>
     <h3>In the app</h3>
     <p>You only need this for a separate subtitle file. A build converts an SRT on the Subtitle row by itself.</p>
     <ol>
         <li>Click Tools in the sidebar and go to SRT → SMPTE Subtitle Conversion.</li>
-        <li>Pick the SRT, and an Output Folder if you want one.</li>
+        <li>Pick the SRT. Set Language, Frame Rate to match the DCP, and Bottom Position. Pick an Output Folder if you want one.</li>
         <li>Press Convert.</li>
     </ol>
     <p>The XML goes in Output Folder, or next to the SRT.</p>
@@ -543,7 +547,7 @@ dcpwizard verify "./dcp/My Film" --strict --progress</pre>
         <li>Pick the Video Input and the Subtitle File. SRT, ASS/SSA, WebVTT, and SMPTE or Interop XML or MXF all work.</li>
         <li>Press Burn In.</li>
     </ol>
-    <p>The results box shows the percent done while it runs. The result is <code>&lt;video name&gt;_burnin.mp4</code>.</p>
+    <p>The results box shows the percent done while it runs. The result is <code>&lt;video name&gt;_burnin.mp4</code>, in Output Directory or next to the video.</p>
     <h3>From a terminal</h3>
 <pre>dcpwizard burnin -i movie.mov -s subs.srt -o review.mp4</pre>
     <p><code>--progress</code> prints <code>progress burnin &lt;done&gt; &lt;total&gt;</code> lines to stderr, counting microseconds of the input.</p>
@@ -556,7 +560,7 @@ dcpwizard verify "./dcp/My Film" --strict --progress</pre>
         <li>Pick the Input Video/Sequence, the Target Container and the Method: Letterbox, Crop or Scale.</li>
         <li>Press Convert.</li>
     </ol>
-    <p>The result is named after the video and the size, for example <code>clip_2k-scope.mov</code>.</p>
+    <p>The result is named after the video and the size, for example <code>clip_2k-scope.mov</code>, in Output Directory or next to the video.</p>
     <h3>From a terminal</h3>
 <pre>dcpwizard convert -i movie.mov -t 2k-scope -m letterbox -o scope.mov</pre>
     <p>The codec follows the output's extension.</p>
@@ -584,8 +588,8 @@ dcpwizard ingest-package ./pkg \
     <ol>
         <li>Click Tools in the sidebar and go to Export DCP.</li>
         <li>Under Input, press DCP folder to pick a whole DCP, or CPL or MXF to pick one file.</li>
-        <li>Choose a Format: ProRes, H.264, H.265, DNxHR or PNG sequence. Pick H.264 for an MP4.</li>
-        <li>Press Save as to name the output, and press Export.</li>
+        <li>Choose a Format: ProRes, H.264, H.265, DNxHR or PNG sequence. Pick H.264 or H.265 for an MP4.</li>
+        <li>Press Save as to name the output, or to pick a folder for a PNG sequence, and press Export.</li>
     </ol>
     <p>All the reels go into one file. An encrypted DCP needs its KDM and private key, or the keys file from the build.</p>
     <h3>From a terminal</h3>
@@ -596,10 +600,10 @@ dcpwizard export --input ./dcp/Locked --keys ~/keys/locked.json -o locked.mp4</p
     <h3>In the app</h3>
     <ol>
         <li>Open Version File (Supplemental DCP). Pick the Original Version (OV) Directory and an Output Folder.</li>
-        <li>Under Replacement Reels, set the Reel number and pick its Picture (a J2K folder, or an MXF through MXF…) or its Sound (a WAV). Press + Reel for another.</li>
+        <li>Under Replacement Reels, set the Reel number and pick its Picture (a J2K folder, or an MXF through MXF…) or its Sound (a WAV or MXF). Press + Reel for another.</li>
         <li>Press Create Version File.</li>
     </ol>
-    <p>A replacement must run exactly as long as the reel it replaces. The VF goes in a folder named after Title, which defaults to the OV's title plus <code>_VF</code>.</p>
+    <p>A replacement must run exactly as long as the reel it replaces. The app does not sign the VF and cannot make one for an encrypted OV. Use the terminal for those, and to replace subtitles or captions. The VF goes in a folder named after Title, which defaults to the OV's title plus <code>_VF</code>.</p>
     <h3>From a terminal</h3>
 <pre>dcpwizard create-vf --ov "./dcp/Two Reels" --output ./vf \
   --replace-picture 2=./j2k-reel2 --replace-sound 2=reel2.wav
@@ -615,10 +619,11 @@ dcpwizard verify "./vf/Two Reels_VF" --strict --ov "./dcp/Two Reels"</pre>
         <li>Pick an Output Folder and press Rebuild.</li>
     </ol>
     <ul>
-        <li>Container fits the picture into another container with black bars. Custom WxH takes any size up to 4K.</li>
+        <li>Container fits the picture into another container with black bars. Custom WxH takes even sizes up to 4096×2160.</li>
         <li>Bit rate sets the picture's Mbit/s. Only a new container or bit rate re-encodes the picture, otherwise it is copied as is.</li>
         <li>A DCP with several CPLs, encryption, closed captions or Atmos is refused, with the reason.</li>
         <li>The source is never changed. Cancel removes what the rebuild wrote.</li>
+        <li>The app does not sign the rebuilt DCP. <code>assemble</code> with <code>--signer-cert</code> signs it.</li>
     </ul>
     <h3>From a terminal</h3>
 <pre>dcpwizard assemble --input "./dcp/My Film" --output ./rebuilt --title "My Film UK" \
@@ -633,7 +638,8 @@ dcpwizard assemble --input ./scope --output ./rebuilt --title "My Film Scope"</p
         <li>Hold Alt to see each button's underlined letter, and press Alt with the letter.</li>
         <li>Ctrl+1 to Ctrl+9 open the sidebar views from the top.</li>
         <li>Ctrl+Enter runs the action of the focused section.</li>
-        <li>Alt+Down in a path field opens its file dialog.</li>
+        <li>Alt+Down in a path field with a … button opens its file dialog.</li>
+        <li>Ctrl+B builds, Ctrl+P previews, Ctrl+I imports a video and Ctrl+Shift+O opens a DCP.</li>
         <li>Alt+P opens the Project menu: N, O, S and A are New, Open, Save and Save As.</li>
         <li>After a build: Ctrl+Shift+P plays it, Ctrl+Shift+A queues it, Ctrl+Shift+E validates it and Ctrl+Shift+F shows its folder.</li>
     </ul>
@@ -642,10 +648,11 @@ dcpwizard assemble --input ./scope --output ./rebuilt --title "My Film Scope"</p
     <h3>In the app</h3>
     <p>Open Settings, change what you need and press Save. Reset restores the defaults.</p>
     <ul>
-        <li>Standard, Resolution, Frame Rate and Bandwidth are what a new project starts with.</li>
-        <li>Default Output Directory is used when Folder is empty.</li>
+        <li>Standard, Resolution, Frame Rate, Bandwidth and New projects use ISDCF names are what a new project starts with.</li>
+        <li>Default Output Directory is used when Folder is empty. With both empty, the DCP goes in Documents, or the home folder if there is none.</li>
+        <li>Show hints before building turns the hints back on after Don't show hints again.</li>
         <li>ISDCF Facility Code fills the facility in the CPL and the ISDCF name.</li>
-        <li>Encode on the GPU, Encode threads, Grok License and Report black and frozen runs apply to the terminal too. If grok cannot start the GPU plugin, Save unticks Encode on the GPU and says why.</li>
+        <li>Encode on the GPU, Encode threads, Grok License and Report black and frozen runs apply to the terminal too. If grok cannot start the GPU plugin, Save keeps the setting and says why, and encoding runs on the CPU until that is fixed.</li>
     </ul>
     <h3>From a terminal</h3>
 <pre>dcpwizard preferences show
@@ -654,12 +661,13 @@ dcpwizard preferences set encode-threads 8</pre>
     <h2 id="more">More from a terminal</h2>
     <p><code>dcpwizard --help</code> lists every command, and <code>dcpwizard &lt;command&gt; --help</code> lists its flags. Some have no screen in the app:</p>
     <ul>
-        <li>Packaging: <code>create-multi</code>, <code>combine</code>, <code>edit</code>, <code>decrypt</code>, <code>trailer</code>, <code>markers</code>, <code>dcdm</code>, <code>watermark</code>.</li>
+        <li>Packaging: <code>pipeline</code>, <code>conform</code>, <code>library</code>, <code>create-multi</code>, <code>combine</code>, <code>edit</code>, <code>decrypt</code>, <code>trailer</code>, <code>markers</code>, <code>dcdm</code>, <code>watermark</code>.</li>
         <li>Picture and HDR: <code>colour</code>, <code>hdr-convert</code>, <code>dv-inject</code>, <code>hdr10-inject</code>, <code>frame-extract</code>.</li>
         <li>Sound: <code>crossfade</code>, <code>mid-side-decode</code>.</li>
         <li>KDMs: <code>kdm-batch</code>, <code>cinema</code>, <code>kdm-history</code>, <code>kdm-template</code>, <code>cert-fetch</code>.</li>
         <li>Drives: <code>format-drive</code>, <code>check-drive</code>.</li>
-        <li>Other: <code>subtitle-edit</code>, <code>serve</code>, <code>tms</code>, <code>webhook</code>, <code>completion</code>.</li>
+        <li>Delivery tracking: <code>version</code>, <code>dashboard</code>.</li>
+        <li>Other: <code>accessibility</code>, <code>subtitle-edit</code>, <code>serve</code>, <code>tms</code>, <code>webhook</code>, <code>completion</code>.</li>
     </ul>
 
 </main>
