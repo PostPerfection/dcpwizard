@@ -931,7 +931,7 @@ impl From<KdmOptionArgs> for dcpwizard_core::kdm::KdmOptions {
 /// the clippy large-variant threshold. Absent leaves the package unsigned.
 #[derive(Args)]
 struct SignerOpts {
-    /// Signer leaf certificate file. With --signer-key, signs the CPL and PKL.
+    /// Signer leaf certificate file. With --signer-key, signs the CPL and PKL this command writes.
     #[arg(long, requires = "signer_key")]
     signer_cert: Option<String>,
     /// Signer private key file, required with --signer-cert

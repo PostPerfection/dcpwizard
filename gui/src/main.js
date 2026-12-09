@@ -3432,7 +3432,7 @@ document.getElementById("tc-start")?.addEventListener("click", async () => {
 
 // === Tools: Loudness ===
 document.getElementById("loud-browse")?.addEventListener("click", async () => {
-  const file = await open({ directory: false, filters: [{ name: 'Audio', extensions: ['wav','aiff','flac','mp3'] }, { name: 'All', extensions: ['*'] }] });
+  const file = await open({ directory: false, filters: [{ name: 'Audio', extensions: ['wav','mxf'] }, { name: 'All', extensions: ['*'] }] });
   if (file) { document.getElementById("loud-input").value = file; document.getElementById("loud-measure").disabled = false; }
 });
 
