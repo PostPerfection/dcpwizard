@@ -25,6 +25,7 @@ allow = [
     "bzip2-1.0.6",  # libbz2-rs-sys
     "CDLA-Permissive-2.0",  # webpki-roots
     "WTFPL",  # ffmpeg-next, ffmpeg-sys-next
+    "EUPL-1.2",  # ebustl-parser
 ]
 
 [[licenses.clarify]]
