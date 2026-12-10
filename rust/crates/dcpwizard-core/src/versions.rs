@@ -436,7 +436,7 @@ pub fn create_versioned_dcp(config: &DcpConfig, versions: &[VersionSpec]) -> i32
             return -1;
         }
         let sub_cues = match version.subtitle.as_ref() {
-            Some(path) if !sub_is_xml => match crate::subtitle::parse_srt_frames(path, fps) {
+            Some(path) if !sub_is_xml => match crate::subtitle::load_cues_for_package(path, fps) {
                 Ok(c) => Some(c),
                 Err(e) => {
                     tracing::error!("subtitle parse failed for version '{}': {e}", version.title);
@@ -463,7 +463,7 @@ pub fn create_versioned_dcp(config: &DcpConfig, versions: &[VersionSpec]) -> i32
             return -1;
         }
         let ccap_cues = match version.ccap.as_ref() {
-            Some(path) if !ccap_is_xml => match crate::subtitle::parse_srt_frames(path, fps) {
+            Some(path) if !ccap_is_xml => match crate::subtitle::load_cues_for_package(path, fps) {
                 Ok(c) => Some(c),
                 Err(e) => {
                     tracing::error!(
@@ -527,9 +527,10 @@ pub fn create_versioned_dcp(config: &DcpConfig, versions: &[VersionSpec]) -> i32
             } else if let Some(cues) = sub_cues.as_ref() {
                 // a composition with subtitles needs one on every reel, so a reel
                 // no cue falls into carries a placeholder spanning it
-                let mut rebased = crate::reel::rebase_cues_for_reel(cues, *range);
+                let mut rebased =
+                    crate::subtitle::rebase_styled_for_reel(cues, range.start, range.end, fps);
                 if rebased.is_empty() {
-                    rebased = crate::subtitle::placeholder_cues(fps);
+                    rebased = crate::subtitle::placeholder_styled_cues(fps);
                 }
                 match wrap_subtitle_cues(
                     "subtitle",
@@ -572,9 +573,10 @@ pub fn create_versioned_dcp(config: &DcpConfig, versions: &[VersionSpec]) -> i32
             } else if let Some(cues) = ccap_cues.as_ref() {
                 // every reel carries the same number of closed captions, so a reel
                 // no cue falls into carries a placeholder spanning it
-                let mut rebased = crate::reel::rebase_cues_for_reel(cues, *range);
+                let mut rebased =
+                    crate::subtitle::rebase_styled_for_reel(cues, range.start, range.end, fps);
                 if rebased.is_empty() {
-                    rebased = crate::subtitle::placeholder_cues(fps);
+                    rebased = crate::subtitle::placeholder_styled_cues(fps);
                 }
                 match wrap_subtitle_cues(
                     "ccap",
@@ -863,12 +865,12 @@ pub(crate) struct WrappedTimedText {
     pub key_info: Option<ContentKey>,
 }
 
-/// Wrap already-rebased SRT cues into a per-reel timed-text MXF. `prefix` names
+/// Wrap already-rebased cues into a per-reel timed-text MXF. `prefix` names
 /// the files ("subtitle" or "ccap"); the essence is identical either way.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn wrap_subtitle_cues(
     prefix: &str,
-    cues: &[crate::subtitle::SubCue],
+    cues: &[postkit::subtitle_formats::StyledCue],
     lang: &str,
     config: &DcpConfig,
     opts: &crate::subtitle::SubtitleOptions,
@@ -880,7 +882,7 @@ pub(crate) fn wrap_subtitle_cues(
 ) -> Result<WrappedTimedText, ()> {
     let uuid = uuid::Uuid::new_v4();
     let dcst = config.output_dir.join(format!("{prefix}_{uuid}.xml"));
-    let resources = match crate::subtitle::write_dcst_frames(cues, lang, fps, opts, &dcst) {
+    let resources = match crate::subtitle::write_dcst_styled(cues, lang, fps, opts, 0, &dcst) {
         Ok(r) => r,
         Err(e) => {
             tracing::error!("{prefix} write failed: {e}");

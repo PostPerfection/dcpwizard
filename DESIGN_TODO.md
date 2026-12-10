@@ -170,6 +170,41 @@ our side:
   attempted, as under the Transkoder entry.
 - AS-11 wrapping and tape I/O are broadcast deliverables and stay out of scope.
 
+### CinemaQuo survey (2026-12-10)
+
+From cinequo.dev and the CinemaQuo DCP Studio manual. The font coverage check and
+the overlapping-cue hint were built from it. The rest is parked:
+
+- GPU self-check. In PK `grok_encoder::use_gpu_with_authentication`, after the plugin
+  is enabled, encode a noisy 2K frame on the device and with `cpu_only`. Decode the
+  device codestream with `decode_on_cpu` against the CPU one, and the CPU codestream
+  with `grok_decoder::decode` against `decode_on_cpu`. On a mismatch call `use_cpu()`
+  and return Err naming the card, driver and grok version. Callers already turn that
+  Err into a CPU run with a warning. The device rate allocator differs from the CPU
+  one, so the tolerance has to be measured first. Cache the result per card, driver
+  and grok version only if the check takes over about a second.
+- Creation receipt beside the package, written by PK for both wizards: the files
+  written and every check, with a check that was not requested listed as "not run".
+  The GUI gets Copy receipt and Show in folder.
+- Free space before each queued job. CORE/dcp.rs checks free space only at the wrap
+  step, after the J2K encode. A check before each create job in PK `job_queue` holds
+  the queue with the reason on a shortfall, with "Move waiting jobs…" to change the
+  output folder of waiting jobs and "Resume anyway" for when free space cannot be
+  measured.
+- Tools for an existing package: Interop to SMPTE conversion (rewrap the MXFs,
+  subtitles to DCST, re-sign), raw J2C extraction from an unencrypted MXF, and an
+  edit-rate change. Merging is covered by `combine` and `assemble`.
+- GUI ideas, guikit so both wizards:
+  - A checks list grouped into Blocks, To review, Passed and Runs at create, with a
+    count per group and each row naming the setting that controls it.
+  - A "Review first" or "Create anyway" prompt.
+  - Disabled buttons that show their reason. A `disabled` button gets no hover or
+    focus, so use `aria-disabled` with a click guard and a `title`. Chromium shows a
+    `title` on a disabled button, WebKitGTK and WKWebView are untested.
+  - Constraint text next to the control it applies to.
+  - Section headers that show their value, viewer errors inside the preview, live
+    readouts, a "Used in" row on assets, a status bar, and a J/K/L keymap.
+
 ## Keep in sync with imfwizard (deliberately duplicated, no clean shared home)
 
 The shared *logic* lives in postkit (mpv::MpvPlayer, packaging writers, escape_xml,

@@ -353,7 +353,7 @@ struct CreateSubtitleOpts {
     #[arg(long)]
     subtitle_font: Option<String>,
     /// Subtitle file rendered into the picture during the encode (SRT, ASS,
-    /// PAC, MKS, FCPXML, or Interop DCSubtitle). Burnt-in text is part of the
+    /// WebVTT, PAC, EBU or Spruce STL, SCC, MKS, FCPXML, or Interop DCSubtitle). Burnt-in text is part of the
     /// image and registers no timed-text track.
     #[arg(long)]
     burn_subtitle: Option<String>,
@@ -1063,7 +1063,7 @@ enum Commands {
         #[arg(long)]
         sign_language_lang: Option<String>,
 
-        /// SRT file to convert, or supplied SMPTE subtitle XML to package unchanged
+        /// Subtitle file to convert (SRT, ASS, WebVTT, PAC, STL, SCC, MKS, FCPXML), or supplied SMPTE subtitle XML to package unchanged
         #[arg(long, conflicts_with = "versions")]
         subtitle: Option<String>,
         /// Multi-version manifest (JSON array): one CPL per entry over shared essence
@@ -1741,9 +1741,9 @@ enum Commands {
         #[command(subcommand)]
         action: BatchAction,
     },
-    /// Convert SRT subtitles to DCP XML (SMPTE Timed Text)
+    /// Convert a subtitle file to DCP XML (SMPTE Timed Text)
     SubtitleConvert {
-        /// Input SRT file
+        /// Input subtitle file (SRT, ASS, WebVTT, PAC, STL, SCC, MKS, FCPXML)
         #[arg(short, long)]
         input: String,
         /// Output XML file
@@ -1755,9 +1755,11 @@ enum Commands {
         /// Frame rate for timecode conversion (24, 25, 30, 48)
         #[arg(long, default_value = "24")]
         fps: u32,
-        /// Bottom-line position as a percentage up from the bottom of the screen
-        #[arg(long, default_value = "8.0")]
-        vposition: f64,
+        /// Bottom-line position of every cue as a percentage up from the bottom
+        /// of the screen. Without it each cue keeps the position its file gives,
+        /// and a cue with none sits at 8
+        #[arg(long)]
+        vposition: Option<f64>,
     },
     /// Extract timed text from a DCP or subtitle asset to SRT or plain text
     SubtitleExtract {
@@ -1772,9 +1774,12 @@ enum Commands {
     /// cue's text/timing, writing SRT back out (dom#828, dom#2071). It edits
     /// source subtitle files, never subtitles inside a finished DCP.
     SubtitleEdit {
-        /// Input subtitle file (SRT/ASS/PAC/MKS/FCPXML/interop XML)
+        /// Input subtitle file (SRT/ASS/WebVTT/PAC/STL/SCC/MKS/FCPXML/interop XML)
         #[arg(short, long)]
         input: String,
+        /// Frame rate a Spruce STL input counts its frames at
+        #[arg(long, default_value_t = 24)]
+        fps: u32,
         /// Output SRT path (required for edits; omit with --list)
         #[arg(short, long)]
         output: Option<String>,
@@ -7001,12 +7006,11 @@ fn run() {
             ) {
                 Ok(()) => {
                     tracing::info!(
-                        "Converted {} -> {} (lang={}, fps={}, vposition={})",
+                        "Converted {} -> {} (lang={}, fps={})",
                         input,
                         output,
                         language,
-                        fps,
-                        vposition
+                        fps
                     );
                     0
                 }
@@ -7037,6 +7041,7 @@ fn run() {
         }
         Commands::SubtitleEdit {
             input,
+            fps,
             output,
             list,
             shift_ms,
@@ -7047,7 +7052,7 @@ fn run() {
         } => {
             use dcpwizard_core::subtitle_edit as se;
             let input_path = PathBuf::from(&input);
-            let mut cues = match se::load(&input_path) {
+            let mut cues = match se::load(&input_path, fps) {
                 Ok(c) => c,
                 Err(e) => {
                     tracing::error!("Failed to load subtitles: {e}");

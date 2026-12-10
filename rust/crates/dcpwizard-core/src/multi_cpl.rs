@@ -653,7 +653,7 @@ pub fn create_multi_composition(config: &DcpConfig, comps: &[CompositionSpec]) -
                     &mut am_entries,
                 )
             } else {
-                let cues = match crate::subtitle::parse_srt_frames(sub, fps) {
+                let cues = match crate::subtitle::load_cues_for_package(sub, fps) {
                     Ok(c) => c,
                     Err(e) => {
                         tracing::error!("subtitle parse failed for '{}': {e}", comp.title);

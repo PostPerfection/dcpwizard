@@ -410,7 +410,7 @@ mod tests {
         let srt_path = dir.path().join("in.srt");
         let xml_path = dir.path().join("out.xml");
         std::fs::write(&srt_path, srt).unwrap();
-        crate::subtitle::convert_srt_to_dcp_xml(&srt_path, &xml_path, "en", 24, 0.0).unwrap();
+        crate::subtitle::convert_srt_to_dcp_xml(&srt_path, &xml_path, "en", 24, None).unwrap();
 
         let cues = read_subtitle_asset(&xml_path).unwrap();
         assert_eq!(cues.len(), 2);

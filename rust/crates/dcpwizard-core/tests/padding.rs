@@ -154,7 +154,7 @@ fn head_padding_shifts_srt_cues() {
         ),
         ..Default::default()
     };
-    dcpwizard_core::subtitle::srt_to_shifted_dcst(&srt, 2, "en", FPS, &opts, &dcst).unwrap();
+    dcpwizard_core::subtitle::subtitle_file_to_dcst(&srt, 2, "en", FPS, &opts, &dcst).unwrap();
     let xml = std::fs::read_to_string(&dcst).unwrap();
     assert!(xml.contains("TimeIn=\"00:00:01:02\""), "shifted in: {xml}");
     assert!(

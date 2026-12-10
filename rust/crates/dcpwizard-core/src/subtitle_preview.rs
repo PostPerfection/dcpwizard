@@ -7,6 +7,9 @@
 
 use std::path::{Path, PathBuf};
 
+use postkit::subtitle_formats::ass::format_ass;
+use postkit::subtitle_formats::load::load_styled_cues;
+
 use crate::subtitle_extract::{Cue, PackagedTrack, extract_track_cues, to_srt};
 
 /// What libass reads as it stands, so the preview opens the file the job
@@ -19,18 +22,30 @@ pub(crate) const PACKAGED_EXTENSIONS: [&str; 2] = ["xml", "mxf"];
 
 /// One file per preview slot, so a second preview replaces the track it wrote
 /// last time instead of filling the work dir.
-const SUBTITLE_PREVIEW_FILE: &str = "preview-subtitle.srt";
-const CAPTION_PREVIEW_FILE: &str = "preview-closed-caption.srt";
+const SUBTITLE_PREVIEW_FILE: &str = "preview-subtitle";
+const CAPTION_PREVIEW_FILE: &str = "preview-closed-caption";
 
-/// A subtitle file the preview player can render, writing the cues out as SRT
-/// under `work_dir` when mpv cannot read the input as it stands.
+fn preview_path(work_dir: &Path, track: PackagedTrack, extension: &str) -> Result<PathBuf, String> {
+    std::fs::create_dir_all(work_dir)
+        .map_err(|e| format!("cannot create {}: {e}", work_dir.display()))?;
+    let name = match track {
+        PackagedTrack::Subtitle => SUBTITLE_PREVIEW_FILE,
+        PackagedTrack::ClosedCaption => CAPTION_PREVIEW_FILE,
+    };
+    Ok(work_dir.join(name).with_extension(extension))
+}
+
+/// A subtitle file the preview player can render. A file mpv reads is handed
+/// over as it stands, a packaged track is written out as SRT and any other
+/// source as ASS, which keeps its styling and placement, under `work_dir`.
 ///
 /// `input` is a subtitle file the job packages or a built DCP directory, and
-/// `track` picks which timed-text track of a DCP is read. `fps` reads the
-/// frame-form times of the formats that carry them.
+/// `track` picks which timed-text track of a DCP is read. `frame_rate` reads the
+/// frame counts of Spruce STL.
 pub fn playable_subtitle_file(
     input: &Path,
     track: PackagedTrack,
+    frame_rate: f64,
     work_dir: &Path,
 ) -> Result<PathBuf, String> {
     let extension = input
@@ -38,48 +53,38 @@ pub fn playable_subtitle_file(
         .and_then(|e| e.to_str())
         .unwrap_or("")
         .to_lowercase();
+    if input.is_dir() || PACKAGED_EXTENSIONS.contains(&extension.as_str()) {
+        return packaged_track_as_srt(input, track, work_dir);
+    }
     if input.is_file() && PLAYABLE_EXTENSIONS.contains(&extension.as_str()) {
         return Ok(input.to_path_buf());
     }
+    let cues = load_styled_cues(input, frame_rate)?.cues;
+    let output = preview_path(work_dir, track, "ass")?;
+    std::fs::write(&output, format_ass(&cues)?)
+        .map_err(|e| format!("cannot write {}: {e}", output.display()))?;
+    Ok(output)
+}
 
-    let cues = preview_cues(input, track, &extension)?;
+pub fn packaged_track_as_srt(
+    input: &Path,
+    track: PackagedTrack,
+    work_dir: &Path,
+) -> Result<PathBuf, String> {
+    let cues: Vec<Cue> = extract_track_cues(input, track)?
+        .into_iter()
+        .filter(|cue| !cue.text.trim().is_empty())
+        .collect();
     if cues.is_empty() {
         return Err(format!(
             "no cues the preview can show in {}",
             input.display()
         ));
     }
-    std::fs::create_dir_all(work_dir)
-        .map_err(|e| format!("cannot create {}: {e}", work_dir.display()))?;
-    let output = work_dir.join(match track {
-        PackagedTrack::Subtitle => SUBTITLE_PREVIEW_FILE,
-        PackagedTrack::ClosedCaption => CAPTION_PREVIEW_FILE,
-    });
+    let output = preview_path(work_dir, track, "srt")?;
     std::fs::write(&output, to_srt(&cues))
         .map_err(|e| format!("cannot write {}: {e}", output.display()))?;
     Ok(output)
-}
-
-fn preview_cues(input: &Path, track: PackagedTrack, extension: &str) -> Result<Vec<Cue>, String> {
-    if input.is_dir() || PACKAGED_EXTENSIONS.contains(&extension) {
-        return extract_track_cues(input, track);
-    }
-    let styled = crate::subtitle::load_styled_cues(input)?.cues;
-    Ok(styled
-        .iter()
-        .filter_map(|cue| {
-            let text = cue
-                .runs
-                .iter()
-                .map(|run| run.text.as_str())
-                .collect::<String>();
-            (!text.trim().is_empty()).then_some(Cue {
-                start_ms: cue.start_ms,
-                end_ms: cue.end_ms,
-                text,
-            })
-        })
-        .collect())
 }
 
 #[cfg(test)]
@@ -108,9 +113,9 @@ mod tests {
         .unwrap();
         let work = dir.path().join("preview-subtitles");
 
-        let output = playable_subtitle_file(&xml, PackagedTrack::Subtitle, &work).unwrap();
+        let output = playable_subtitle_file(&xml, PackagedTrack::Subtitle, 24.0, &work).unwrap();
 
-        assert_eq!(output, work.join(SUBTITLE_PREVIEW_FILE));
+        assert_eq!(output, work.join("preview-subtitle.srt"));
         assert_eq!(
             std::fs::read_to_string(&output).unwrap(),
             "1\n00:00:01,500 --> 00:00:03,000\nFirst line\nsecond line\n\n"
@@ -123,9 +128,13 @@ mod tests {
         let srt = dir.path().join("cues.SRT");
         std::fs::write(&srt, "1\n00:00:01,000 --> 00:00:02,000\nhi\n").unwrap();
 
-        let output =
-            playable_subtitle_file(&srt, PackagedTrack::Subtitle, &dir.path().join("work"))
-                .unwrap();
+        let output = playable_subtitle_file(
+            &srt,
+            PackagedTrack::Subtitle,
+            24.0,
+            &dir.path().join("work"),
+        )
+        .unwrap();
 
         assert_eq!(output, srt);
     }
@@ -151,9 +160,10 @@ mod tests {
         .unwrap();
         let work = dir.path().join("preview-subtitles");
 
-        let output = playable_subtitle_file(&xml, PackagedTrack::ClosedCaption, &work).unwrap();
+        let output =
+            playable_subtitle_file(&xml, PackagedTrack::ClosedCaption, 24.0, &work).unwrap();
 
-        assert_eq!(output, work.join(CAPTION_PREVIEW_FILE));
+        assert_eq!(output, work.join("preview-closed-caption.srt"));
         assert_eq!(
             std::fs::read_to_string(&output).unwrap(),
             "1\n00:00:02,000 --> 00:00:04,000\nA caption\n\n"
@@ -163,12 +173,39 @@ mod tests {
     #[test]
     fn a_format_with_no_cue_reader_says_so() {
         let dir = tempfile::tempdir().unwrap();
-        let scc = dir.path().join("captions.scc");
-        std::fs::write(&scc, "Scenarist_SCC V1.0\n").unwrap();
+        let sbv = dir.path().join("captions.sbv");
+        std::fs::write(&sbv, "0:00:01.000,0:00:02.000\nhi\n").unwrap();
 
-        let error = playable_subtitle_file(&scc, PackagedTrack::Subtitle, &dir.path().join("work"))
-            .expect_err("no reader");
+        let error = playable_subtitle_file(
+            &sbv,
+            PackagedTrack::Subtitle,
+            24.0,
+            &dir.path().join("work"),
+        )
+        .expect_err("no reader");
 
-        assert!(error.contains(".scc"), "got: {error}");
+        assert!(error.contains(".sbv"), "got: {error}");
+    }
+
+    #[test]
+    fn a_styled_source_mpv_cannot_read_is_written_as_ass_with_its_styling() {
+        let dir = tempfile::tempdir().unwrap();
+        let spruce = dir.path().join("cues.stl");
+        std::fs::write(&spruce, "00:00:01:12 , 00:00:02:00 , ^Ileaning^I\n").unwrap();
+
+        let output = playable_subtitle_file(
+            &spruce,
+            PackagedTrack::Subtitle,
+            24.0,
+            &dir.path().join("work"),
+        )
+        .unwrap();
+
+        assert_eq!(output.extension().unwrap(), "ass");
+        let read =
+            postkit::subtitle_formats::ass::parse_ass(&std::fs::read_to_string(&output).unwrap())
+                .unwrap();
+        assert_eq!(read.cues[0].start_ms, 1500);
+        assert!(read.cues[0].runs[0].italic);
     }
 }

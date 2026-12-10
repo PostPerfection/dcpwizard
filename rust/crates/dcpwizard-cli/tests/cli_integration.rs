@@ -1473,7 +1473,7 @@ fn create_refuses_a_subtitle_appearance_with_no_subtitle_track() {
         .stdout(predicate::str::contains("--subtitle"));
 }
 
-const DROPPED_OVERRIDE_TAG_WARNING: &str = "ASS override tag not modelled, dropped: \\pos";
+const DROPPED_OVERRIDE_TAG_WARNING: &str = "ASS override tag not modelled, dropped: \\blur";
 
 #[test]
 fn create_warns_once_about_a_dropped_ass_override_tag() {
@@ -1485,7 +1485,7 @@ fn create_warns_once_about_a_dropped_ass_override_tag() {
         &ass,
         "[Script Info]\n[V4+ Styles]\nFormat: Name, Italic, Alignment\nStyle: Def,0,2\n\
          [Events]\nFormat: Layer, Start, End, Style, Text\n\
-         Dialogue: 0,0:00:00.00,0:00:00.20,Def,{\\pos(1,1)}placed\n",
+         Dialogue: 0,0:00:00.00,0:00:00.20,Def,{\\blur3}placed\n",
     )
     .unwrap();
 

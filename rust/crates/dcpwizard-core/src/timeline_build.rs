@@ -11,7 +11,6 @@ use crate::source_picture::{EncodeGeometry, ResolvedPicture, SourcePictureOption
 
 pub const TIMELINE_SOUND_FILE: &str = "timeline_sound.wav";
 pub const TIMELINE_PULLED_UP_SOUND_FILE: &str = "timeline_sound_pullup.wav";
-pub const TIMELINE_SUBTITLE_FILE: &str = "timeline_subtitles.srt";
 
 pub fn carries_subtitle(timeline: &Timeline) -> bool {
     timeline.subtitle.is_some() || timeline.clips.iter().any(|clip| clip.subtitle.is_some())
@@ -290,7 +289,7 @@ pub fn materialise(
     };
     let subtitle = match postkit::timeline::join_subtitles(
         timeline,
-        &work_dir.join(TIMELINE_SUBTITLE_FILE),
+        &work_dir.join(postkit::timeline::JOINED_SUBTITLE_FILE),
     )? {
         Some(joined) => Some(joined),
         None => timeline.subtitle.clone(),

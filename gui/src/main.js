@@ -503,7 +503,7 @@ getCurrentWebview().onDragDropEvent((event) => {
 });
 
 // the extensions detect_subtitle_kind in the core reads
-const TIMED_TEXT_EXTENSIONS = ['srt','ass','ssa','pac','mks','mkv','fcpxml','xml'];
+const TIMED_TEXT_EXTENSIONS = ['srt','ass','ssa','vtt','webvtt','pac','stl','scc','mks','mkv','fcpxml','xml'];
 
 function guessType(name) {
   const ext = name.split('.').pop().toLowerCase();
@@ -2505,7 +2505,12 @@ async function showPreviewTrack(sourcePath, track, generation) {
   if (!sourcePath) return;
   let playable;
   try {
-    playable = await invoke("subtitle_file_for_preview", { sourcePath, track });
+    const [numerator, denominator] = activeTimeline().fps;
+    playable = await invoke("subtitle_file_for_preview", {
+      sourcePath,
+      track,
+      frameRate: numerator / denominator,
+    });
   } catch (e) {
     console.error(`[preview] ${track} not shown:`, e);
     setStatus(`Preview ${track}: ${e}`);
@@ -4065,7 +4070,7 @@ setStatus("Ready");
 
 // === SRT → SMPTE Subtitle Conversion ===
 document.getElementById("srt-browse-input")?.addEventListener("click", async () => {
-  const path = await open({ filters: [{ name: "SRT", extensions: ["srt"] }] });
+  const path = await open({ filters: [{ name: "Subtitle", extensions: TIMED_TEXT_EXTENSIONS }] });
   if (path) {
     document.getElementById("srt-input").value = path;
     document.getElementById("srt-convert").disabled = false;
@@ -4080,7 +4085,7 @@ document.getElementById("srt-convert")?.addEventListener("click", async () => {
   const output = document.getElementById("srt-output").value;
   const lang = document.getElementById("srt-language").value || "en";
   const fps = document.getElementById("srt-framerate").value || String(DEFAULT_FRAMERATE);
-  const vposition = document.getElementById("srt-vposition").value || "8";
+  const vposition = document.getElementById("srt-vposition").value;
   if (!input) return;
 
   const resultsEl = document.getElementById("srt-results");
@@ -4089,7 +4094,8 @@ document.getElementById("srt-convert")?.addEventListener("click", async () => {
 
   try {
     const outputFile = outputFileInFolder({ folder: output, input, extension: SUBTITLE_CONVERSION_EXTENSION });
-    const args = ["subtitle-convert", "-i", input, "-o", outputFile, "-l", lang, "--fps", fps, "--vposition", vposition];
+    const args = ["subtitle-convert", "-i", input, "-o", outputFile, "-l", lang, "--fps", fps];
+    if (vposition) args.push("--vposition", vposition);
     const cmd = Command.sidecar("dcpwizard", args);
     const result = await cmd.execute();
     resultsEl.textContent = result.code === 0

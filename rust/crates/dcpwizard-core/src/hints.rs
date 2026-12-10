@@ -432,12 +432,14 @@ fn probe_hint_facts(plan: &CreatePlan) -> HintFacts {
         subtitles: read_cue_files(
             [plan.subtitle.as_deref(), plan.burn_subtitle.as_deref()],
             |_| true,
+            plan.fps,
         ),
-        captions: read_cue_files([plan.ccap.as_deref(), None], |_| true),
+        captions: read_cue_files([plan.ccap.as_deref(), None], |_| true, plan.fps),
         // a burnt-in subtitle is drawn here rather than by the server
         top_aligned_subtitles: read_cue_files(
             [plan.subtitle.as_deref(), None],
             top_aligned_cue_filter(plan.subtitle_valign.as_deref()),
+            plan.fps,
         ),
         reel_frames: planned_reel_frames(plan),
         output_folder_name: plan
@@ -515,12 +517,18 @@ fn placed_marker_labels(plan: &CreatePlan) -> Vec<String> {
 
 /// Read every cue file the audience sees. A file that does not parse is the
 /// preflight's refusal to report, so it is skipped here.
-fn read_cue_files(paths: [Option<&Path>; 2], keep: fn(&StyledCue) -> bool) -> Vec<SubtitleCues> {
+fn read_cue_files(
+    paths: [Option<&Path>; 2],
+    keep: fn(&StyledCue) -> bool,
+    fps: u32,
+) -> Vec<SubtitleCues> {
     paths
         .into_iter()
         .flatten()
         .filter_map(|path| {
-            let cues = crate::subtitle::load_styled_cues(path).ok()?.cues;
+            let cues = postkit::subtitle_formats::load::load_styled_cues(path, f64::from(fps))
+                .ok()?
+                .cues;
             Some(SubtitleCues {
                 file: short_name(path),
                 cues: cues

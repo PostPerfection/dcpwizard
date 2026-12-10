@@ -22,7 +22,7 @@ const INTERMEDIATE_FILES: [&str; 10] = [
     "slvs_sound.wav",
     crate::timeline_build::TIMELINE_SOUND_FILE,
     crate::timeline_build::TIMELINE_PULLED_UP_SOUND_FILE,
-    crate::timeline_build::TIMELINE_SUBTITLE_FILE,
+    postkit::timeline::JOINED_SUBTITLE_FILE,
 ];
 
 pub fn remove_intermediates(output_dir: &Path, keep: &[&Path]) {

@@ -2002,6 +2002,7 @@ pub async fn subtitle_file_for_preview(
     app: AppHandle,
     source_path: String,
     track: dcpwizard_core::subtitle_extract::PackagedTrack,
+    frame_rate: f64,
 ) -> Result<String, String> {
     let work_dir = app
         .path()
@@ -2011,6 +2012,7 @@ pub async fn subtitle_file_for_preview(
     let playable = dcpwizard_core::subtitle_preview::playable_subtitle_file(
         &PathBuf::from(&source_path),
         track,
+        frame_rate,
         &work_dir,
     )?;
     Ok(playable.to_string_lossy().into_owned())

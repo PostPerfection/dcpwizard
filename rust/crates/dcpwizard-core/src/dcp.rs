@@ -238,8 +238,8 @@ fn wrap_timed_text_track(
         .output_mxf
         .parent()
         .unwrap_or_else(|| std::path::Path::new("."));
-    let kind = crate::subtitle::detect_subtitle_kind(&wrap.input_path)?;
-    if kind == crate::subtitle::SubtitleInputKind::SmpteDcstPassthrough {
+    let kind = postkit::subtitle_formats::load::detect_subtitle_kind(&wrap.input_path)?;
+    if kind == postkit::subtitle_formats::load::SubtitleInputKind::DcpXml {
         return match crate::mxf_wrap::wrap_mxf_result(&wrap) {
             Some(t) => Ok(t.duration),
             None => Err("Failed to wrap timed-text MXF".into()),
@@ -503,8 +503,8 @@ pub fn create_dcp_with_progress(
             .filter(|p| p.exists())
             .map(|p| {
                 matches!(
-                    crate::subtitle::detect_subtitle_kind(p),
-                    Ok(crate::subtitle::SubtitleInputKind::SmpteDcstPassthrough)
+                    postkit::subtitle_formats::load::detect_subtitle_kind(p),
+                    Ok(postkit::subtitle_formats::load::SubtitleInputKind::DcpXml)
                 )
             })
             .unwrap_or(false)
@@ -875,7 +875,7 @@ pub fn create_dcp_with_progress(
     if let Some(subtitle_path) = config.subtitle_path.as_ref()
         && subtitle_path.exists()
     {
-        let kind = crate::subtitle::detect_subtitle_kind(subtitle_path)?;
+        let kind = postkit::subtitle_formats::load::detect_subtitle_kind(subtitle_path)?;
         subtitle_key = match crate::versions::mint_key(
             config,
             crate::encrypt::KeyType::Mdsk,
@@ -884,7 +884,7 @@ pub fn create_dcp_with_progress(
             Ok(k) => k,
             Err(()) => return Err("minting the subtitle content key failed".into()),
         };
-        let track = if kind == crate::subtitle::SubtitleInputKind::SmpteDcstPassthrough {
+        let track = if kind == postkit::subtitle_formats::load::SubtitleInputKind::DcpXml {
             // preserve authored SMPTE XML unchanged (placement, styling, timing)
             let wrap_config = crate::mxf_wrap::MxfWrapConfig {
                 input_path: subtitle_path.clone(),

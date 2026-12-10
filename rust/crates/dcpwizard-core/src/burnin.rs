@@ -6,7 +6,7 @@
 pub use postkit::burnin::BurninOptions;
 
 use crate::subtitle_extract::PackagedTrack;
-use crate::subtitle_preview::{PACKAGED_EXTENSIONS, playable_subtitle_file};
+use crate::subtitle_preview::{PACKAGED_EXTENSIONS, packaged_track_as_srt};
 use std::path::Path;
 
 pub fn burnin(
@@ -22,7 +22,7 @@ pub fn burnin(
     };
     let work_dir = tempfile::tempdir()
         .map_err(|e| format!("cannot create a folder for the converted subtitles: {e}"))?;
-    let srt = playable_subtitle_file(subtitle, PackagedTrack::Subtitle, work_dir.path())?;
+    let srt = packaged_track_as_srt(subtitle, PackagedTrack::Subtitle, work_dir.path())?;
     let converted = BurninOptions {
         subtitle_file: Some(srt),
         ..opts.clone()

@@ -1,6 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
+use postkit::subtitle_formats::load::{SubtitleInputKind, detect_subtitle_kind, load_styled_cues};
 use postkit::subtitle_formats::{self, HAlign, Rgba, StyledCue, StyledRun, VAlign};
 use postkit::subtitle_raster::{BurnEffect, BurnStyle, BurnStyleOverrides};
 
@@ -271,114 +272,10 @@ pub struct PreparedSubtitle {
     pub resources: Vec<(PathBuf, [u8; 16])>,
 }
 
-/// Supported `--subtitle` input formats, detected from extension and content.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SubtitleInputKind {
-    Srt,
-    Ass,
-    Pac,
-    Mks,
-    Fcpxml,
-    /// Interop DCSubtitle carrying PNG bitmap subs (dom#1376).
-    InteropPng,
-    /// A supplied SMPTE ST 428-7 DCST XML: wrapped unchanged, never re-rendered.
-    SmpteDcstPassthrough,
-}
-
-/// Detect the subtitle input format. `.xml` is disambiguated by content:
-/// a SMPTE `SubtitleReel` is passed through; a `DCSubtitle` with `<Image>`
-/// elements is parsed as interop bitmap subs.
-pub fn detect_subtitle_kind(path: &Path) -> Result<SubtitleInputKind, String> {
-    let ext = path
-        .extension()
-        .and_then(|e| e.to_str())
-        .unwrap_or("")
-        .to_lowercase();
-    match ext.as_str() {
-        "srt" => Ok(SubtitleInputKind::Srt),
-        "ass" | "ssa" => Ok(SubtitleInputKind::Ass),
-        "pac" => Ok(SubtitleInputKind::Pac),
-        "mks" | "mkv" => Ok(SubtitleInputKind::Mks),
-        "fcpxml" => Ok(SubtitleInputKind::Fcpxml),
-        "xml" => {
-            let head = read_head(path, 4096)?;
-            if head.contains("DCSubtitle") && head.to_lowercase().contains("<image") {
-                Ok(SubtitleInputKind::InteropPng)
-            } else {
-                // SMPTE DCST, or a text DCSubtitle we still wrap unchanged
-                Ok(SubtitleInputKind::SmpteDcstPassthrough)
-            }
-        }
-        other => Err(format!("unsupported subtitle format '.{other}'")),
-    }
-}
-
-fn read_head(path: &Path, n: usize) -> Result<String, String> {
-    use std::io::Read;
-    let mut f =
-        std::fs::File::open(path).map_err(|e| format!("cannot open {}: {e}", path.display()))?;
-    let mut buf = vec![0u8; n];
-    let read = f.read(&mut buf).map_err(|e| e.to_string())?;
-    Ok(String::from_utf8_lossy(&buf[..read]).into_owned())
-}
-
-pub struct ParsedCueFile {
-    pub cues: Vec<StyledCue>,
-    pub dropped_override_tags: Vec<String>,
-}
-
 pub fn warn_dropped_override_tags(tags: &[String]) {
     for tag in tags {
         tracing::warn!("ASS override tag not modelled, dropped: {tag}");
     }
-}
-
-/// Load any styled subtitle format into `StyledCue`s. Not for the SMPTE-DCST
-/// pass-through kind (that XML is wrapped unchanged, never parsed to cues here).
-pub fn load_styled_cues(path: &Path) -> Result<ParsedCueFile, String> {
-    let kind = detect_subtitle_kind(path)?;
-    let mut dropped_override_tags = Vec::new();
-    let cues = match kind {
-        SubtitleInputKind::Srt => {
-            let content = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
-            postkit::subtitle_retime::parse_srt(&content)
-                .into_iter()
-                .filter(|c| !c.text.is_empty())
-                .map(|c| StyledCue::text(c.start_ms, c.end_ms, vec![StyledRun::plain(c.text)]))
-                .collect()
-        }
-        SubtitleInputKind::Ass => {
-            let content = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
-            let parsed = subtitle_formats::ass::parse_ass(&content).map_err(|e| e.to_string())?;
-            dropped_override_tags = parsed.warnings;
-            parsed.cues
-        }
-        SubtitleInputKind::Pac => {
-            let bytes = std::fs::read(path).map_err(|e| e.to_string())?;
-            subtitle_formats::pac::parse_pac(&bytes, subtitle_formats::pac::CODEPAGE_LATIN)
-                .map_err(|e| e.to_string())?
-        }
-        SubtitleInputKind::Mks => {
-            subtitle_formats::mks::parse_mks(path, None).map_err(|e| e.to_string())?
-        }
-        SubtitleInputKind::Fcpxml => {
-            let content = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
-            subtitle_formats::fcpxml::parse_fcpxml(&content).map_err(|e| e.to_string())?
-        }
-        SubtitleInputKind::InteropPng => {
-            subtitle_formats::interop::parse_interop_png(path).map_err(|e| e.to_string())?
-        }
-        SubtitleInputKind::SmpteDcstPassthrough => {
-            return Err("SMPTE DCST XML is wrapped unchanged, not parsed to cues".into());
-        }
-    };
-    if cues.is_empty() {
-        return Err(format!("no subtitle cues in {}", path.display()));
-    }
-    Ok(ParsedCueFile {
-        cues,
-        dropped_override_tags,
-    })
 }
 
 /// Prepare `create --burn-subtitle`: parse the cue file and build the burn the
@@ -419,10 +316,10 @@ fn build_subtitle_burn(
     fps: postkit::encode::FrameRate,
     style: &BurnStyleOverrides,
 ) -> Result<BuiltSubtitleBurn, String> {
-    if detect_subtitle_kind(input)? == SubtitleInputKind::SmpteDcstPassthrough {
+    if detect_subtitle_kind(input)? == SubtitleInputKind::DcpXml {
         return Err(format!(
-            "{} is SMPTE DCST XML, which has no cue reader here: burn from the SRT, ASS, PAC, \
-             MKS, FCPXML or Interop source it was made from",
+            "{} is SMPTE DCST XML, which has no cue reader here: burn from the SRT, ASS, WebVTT, \
+             PAC, STL, SCC, MKS, FCPXML or Interop source it was made from",
             input.display()
         ));
     }
@@ -435,23 +332,44 @@ fn build_subtitle_burn(
         .apply(BurnStyle::default())
         .map_err(|e| format!("burn-in appearance: {e}"))?;
     // a frame-timed cue file is read against the DCP edit rate, which is whole
-    let parsed = load_styled_cues(input)?;
+    let parsed = load_styled_cues(input, fps.as_f64())?;
     let burn = postkit::subtitle_raster::SubtitleBurn::new(parsed.cues, font, style, fps.as_f64())
         .map_err(|e| format!("cannot burn {}: {e}", input.display()))?;
     Ok(BuiltSubtitleBurn {
         burn: std::sync::Arc::new(burn),
-        dropped_override_tags: parsed.dropped_override_tags,
+        dropped_override_tags: parsed.warnings,
     })
 }
 
 /// Read a timed-text input the way the wrap will, so a file the packager cannot
 /// use is refused before the encode instead of after it. Supplied SMPTE DCST is
 /// wrapped unchanged, so detecting the kind is all the reading it gets.
-pub fn check_timed_text_readable(path: &Path) -> Result<(), String> {
-    if detect_subtitle_kind(path)? == SubtitleInputKind::SmpteDcstPassthrough {
+pub fn check_timed_text_readable(path: &Path, fps: u32, font: Option<&Path>) -> Result<(), String> {
+    if detect_subtitle_kind(path)? == SubtitleInputKind::DcpXml {
         return Ok(());
     }
-    load_styled_cues(path).map(|_| ())
+    let cues = load_styled_cues(path, f64::from(fps))?.cues;
+    if let Some(font_path) = font_to_embed(font, &cues)? {
+        let bytes = std::fs::read(&font_path)
+            .map_err(|e| format!("read font {}: {e}", font_path.display()))?;
+        check_font_covers(&font_path, &bytes, &cues)?;
+    }
+    Ok(())
+}
+
+fn check_font_covers(font_path: &Path, bytes: &[u8], cues: &[StyledCue]) -> Result<(), String> {
+    let needed = postkit::font_subset::characters_needing_glyphs(cues);
+    let missing = postkit::font_subset::characters_missing_from_font(bytes, &needed)
+        .map_err(|e| format!("read font {}: {e}", font_path.display()))?;
+    if missing.is_empty() {
+        return Ok(());
+    }
+    Err(format!(
+        "the subtitle font {} has {}, so projectors draw empty boxes in their place: pass a \
+         font that covers them with --subtitle-font",
+        font_path.display(),
+        postkit::font_subset::missing_glyphs_message(&missing, cues)
+    ))
 }
 
 /// Refuse a `--burn-subtitle` the encode cannot honour, before anything is
@@ -494,8 +412,8 @@ pub fn prepare_subtitle_track(
     opts: &SubtitleOptions,
     out: &Path,
 ) -> Result<PreparedSubtitle, String> {
-    let parsed = load_styled_cues(input)?;
-    warn_dropped_override_tags(&parsed.dropped_override_tags);
+    let parsed = load_styled_cues(input, f64::from(fps))?;
+    warn_dropped_override_tags(&parsed.warnings);
     let mut cues = apply_source_trim(&parsed.cues, timing.trim, fps);
 
     // wrap first (adds '\n'), then RTL reorder each line to visual order
@@ -527,9 +445,9 @@ fn cues_have_text(cues: &[StyledCue]) -> bool {
 /// way the burn rasteriser finds one. `None` only for a track with no text at
 /// all. A text track with no font anywhere is refused, because a `Font` naming a
 /// face the package does not carry is what players fall back from.
-fn font_to_embed(opts: &SubtitleOptions, cues: &[StyledCue]) -> Result<Option<PathBuf>, String> {
-    if let Some(path) = opts.font_path.as_ref() {
-        return Ok(Some(path.clone()));
+fn font_to_embed(font: Option<&Path>, cues: &[StyledCue]) -> Result<Option<PathBuf>, String> {
+    if let Some(path) = font {
+        return Ok(Some(path.to_path_buf()));
     }
     if !cues_have_text(cues) {
         return Ok(None);
@@ -543,7 +461,7 @@ fn font_to_embed(opts: &SubtitleOptions, cues: &[StyledCue]) -> Result<Option<Pa
 /// timed-text MXF wraps alongside it: the embedded font, then each distinct
 /// bitmap. The `LoadFont` urn is the font resource's own id, so a player can
 /// find the face inside the MXF.
-fn write_dcst_styled(
+pub(crate) fn write_dcst_styled(
     cues: &[StyledCue],
     lang: &str,
     fps: u32,
@@ -552,7 +470,7 @@ fn write_dcst_styled(
     out: &Path,
 ) -> Result<Vec<(PathBuf, [u8; 16])>, String> {
     let mut resources: Vec<(PathBuf, [u8; 16])> = Vec::new();
-    let font_ref = match font_to_embed(opts, cues)? {
+    let font_ref = match font_to_embed(opts.font_path.as_deref(), cues)? {
         Some(font_path) => {
             let stage = out.with_extension(font_ext(&font_path));
             let (font_file, id) = build_embedded_font(&font_path, cues, opts.no_subset, &stage)?;
@@ -605,6 +523,7 @@ fn build_embedded_font(
 ) -> Result<(PathBuf, [u8; 16]), String> {
     let bytes =
         std::fs::read(font_path).map_err(|e| format!("read font {}: {e}", font_path.display()))?;
+    check_font_covers(font_path, &bytes, cues)?;
     let used: std::collections::BTreeSet<char> = cues
         .iter()
         .flat_map(|c| c.plain_text().chars().collect::<Vec<_>>())
@@ -657,13 +576,13 @@ pub fn plan_reel_subtitles(
     opts: &SubtitleOptions,
     stage_dir: &Path,
 ) -> Result<ReelSubtitlePlan, String> {
-    if detect_subtitle_kind(input)? == SubtitleInputKind::SmpteDcstPassthrough {
+    if detect_subtitle_kind(input)? == SubtitleInputKind::DcpXml {
         return Err(
             "reel splitting cannot re-time a supplied SMPTE subtitle XML; supply SRT or a parsable format".into(),
         );
     }
-    let parsed = load_styled_cues(input)?;
-    warn_dropped_override_tags(&parsed.dropped_override_tags);
+    let parsed = load_styled_cues(input, f64::from(fps))?;
+    warn_dropped_override_tags(&parsed.warnings);
     let mut cues = apply_source_trim(&parsed.cues, trim, fps);
     if let Some(cols) = opts.wrap_cols.filter(|c| *c > 0) {
         cues = cues
@@ -672,7 +591,7 @@ pub fn plan_reel_subtitles(
             .collect();
     }
     apply_rtl(&mut cues, opts.rtl);
-    let font = match font_to_embed(opts, &cues)? {
+    let font = match font_to_embed(opts.font_path.as_deref(), &cues)? {
         Some(font_path) => {
             let stage = stage_dir.join(format!(
                 "subtitle_font_{}.{}",
@@ -702,7 +621,7 @@ pub fn rebase_styled_for_reel(
 ) -> Vec<StyledCue> {
     let fps64 = fps.max(1) as u64;
     let to_frame = |ms: u64| ms * fps64 / 1000;
-    let to_ms = |f: u64| f * 1000 / fps64;
+    let to_ms = |f: u64| frame_milliseconds(f, fps);
     cues.iter()
         .filter_map(|c| {
             let sf = to_frame(c.start_ms);
@@ -764,40 +683,33 @@ pub struct SubtitleConfig {
     /// Edit rate for the SMPTE timecode / EditRate (frames per second).
     pub fps: u32,
     /// Bottom-line Vposition as a percentage from the bottom of the screen
-    /// (Valign="bottom"). Zero falls back to the default 8%.
-    pub vposition: f64,
+    /// (Valign="bottom") for every cue. None keeps each cue's own position, or
+    /// the default 8% for a cue with none.
+    pub vposition: Option<f64>,
 }
 
 /// Default bottom-line position: 8% up from the bottom of the screen.
 const DEFAULT_VPOSITION: f64 = 8.0;
-/// Vertical gap between stacked subtitle lines, in percent of screen height.
+/// Vertical gap between stacked subtitle lines at the default size, in percent of screen height.
 const LINE_SPACING: f64 = 7.0;
 
-/// Vposition (percent from the bottom, Valign="bottom") for line `j` of a cue
-/// with `line_count` lines: the last line sits at `base`, earlier lines stack
-/// upward at LINE_SPACING each.
-fn line_vposition(base: f64, line_count: usize, j: usize) -> f64 {
-    base + (line_count - 1 - j) as f64 * LINE_SPACING
+fn line_spacing(font_size: u32) -> f64 {
+    LINE_SPACING * f64::from(font_size) / f64::from(DEFAULT_TIMED_TEXT_SIZE)
 }
 
-/// Import subtitles from SRT format and convert to TTML/XML for DCP packaging.
+/// Import subtitles from any readable format and convert to TTML/XML for DCP packaging.
 pub fn import_subtitles(config: &SubtitleConfig) -> i32 {
-    let srt_content = match std::fs::read_to_string(&config.input_file) {
-        Ok(c) => c,
+    let fps = if config.fps == 0 { 24 } else { config.fps };
+    let entries = match load_styled_cues(&config.input_file, f64::from(fps)) {
+        Ok(parsed) => {
+            warn_dropped_override_tags(&parsed.warnings);
+            parsed.cues
+        }
         Err(e) => {
-            tracing::error!("Failed to read SRT file: {e}");
+            tracing::error!("Failed to read {}: {e}", config.input_file.display());
             return -1;
         }
     };
-
-    let entries = parse_srt(&srt_content);
-    if entries.is_empty() {
-        tracing::error!(
-            "No subtitle entries found in {}",
-            config.input_file.display()
-        );
-        return -1;
-    }
 
     let lang = if config.language.is_empty() {
         "en"
@@ -815,20 +727,17 @@ pub fn import_subtitles(config: &SubtitleConfig) -> i32 {
     } else {
         &config.font_color
     };
-    let fps = if config.fps == 0 { 24 } else { config.fps };
-    let vposition = if config.vposition <= 0.0 {
-        DEFAULT_VPOSITION
-    } else {
-        config.vposition
-    };
-
     let xml = match config.format {
         SubtitleFormat::SmpteXml | SubtitleFormat::Srt => {
-            generate_smpte_ttml(&entries, lang, font_size, font_color, fps, vposition)
+            generate_smpte_ttml(&entries, lang, font_size, font_color, fps, config.vposition)
         }
-        SubtitleFormat::InteropXml => {
-            generate_interop_xml(&entries, lang, font_size, font_color, vposition)
-        }
+        SubtitleFormat::InteropXml => generate_interop_xml(
+            &entries,
+            lang,
+            font_size,
+            font_color,
+            config.vposition.unwrap_or(DEFAULT_VPOSITION),
+        ),
     };
 
     match std::fs::write(&config.output_file, xml) {
@@ -882,35 +791,6 @@ pub fn burnin_subtitles(input_video: &Path, subtitle_file: &Path, output_video: 
     }
 }
 
-struct SrtEntry {
-    start_ms: u64,
-    end_ms: u64,
-    text: String,
-}
-
-/// Parse SRT via the shared postkit parser, keeping raw millisecond timing so
-/// each format below can render it at its own timecode rate.
-fn parse_srt(content: &str) -> Vec<SrtEntry> {
-    postkit::subtitle_retime::parse_srt(content)
-        .into_iter()
-        .filter(|c| !c.text.is_empty())
-        .map(|c| SrtEntry {
-            start_ms: c.start_ms,
-            end_ms: c.end_ms,
-            text: c.text,
-        })
-        .collect()
-}
-
-/// A subtitle cue in whole picture frames, used by reel splitting to filter and
-/// rebase cues onto per-reel timelines.
-#[derive(Debug, Clone)]
-pub struct SubCue {
-    pub start_frame: u64,
-    pub end_frame: u64,
-    pub text: String,
-}
-
 /// Frame count to ST 428-7 timecode "HH:MM:SS:FF" at `fps` frames/sec.
 fn frames_to_dcst(total_frames: u64, fps: u32) -> String {
     let fps = fps.max(1) as u64;
@@ -925,90 +805,45 @@ fn frames_to_dcst(total_frames: u64, fps: u32) -> String {
     )
 }
 
-/// Parse an SRT file into frame-based cues at `fps` (for reel splitting).
-pub fn parse_srt_frames(path: &Path, fps: u32) -> Result<Vec<SubCue>, String> {
-    let content = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
-    let fps64 = fps.max(1) as u64;
-    Ok(parse_srt(&content)
-        .into_iter()
-        .map(|e| SubCue {
-            start_frame: e.start_ms * fps64 / 1000,
-            end_frame: e.end_ms * fps64 / 1000,
-            text: e.text,
-        })
-        .collect())
+pub fn load_cues_for_package(path: &Path, fps: u32) -> Result<Vec<StyledCue>, String> {
+    let parsed = load_styled_cues(path, f64::from(fps))?;
+    warn_dropped_override_tags(&parsed.warnings);
+    Ok(parsed.cues)
 }
 
-/// Convert an SRT file to a DCST XML, shifting every cue later by `head_frames`.
-/// Head padding moves the program start, so supplied SRT cues must slide by the
+/// Convert a subtitle file to a DCST XML, shifting every cue later by `head_frames`.
+/// Head padding moves the program start, so supplied cues must slide by the
 /// same offset to stay aligned with the picture. `head_frames == 0` is a plain
 /// conversion. Returns the ancillary resources the timed-text MXF wraps
 /// alongside the XML.
-pub fn srt_to_shifted_dcst(
-    srt: &Path,
+pub fn subtitle_file_to_dcst(
+    input: &Path,
     head_frames: u64,
     lang: &str,
     fps: u32,
     opts: &SubtitleOptions,
     out: &Path,
 ) -> Result<Vec<(PathBuf, [u8; 16])>, String> {
-    let cues: Vec<SubCue> = parse_srt_frames(srt, fps)?
-        .into_iter()
-        .map(|c| SubCue {
-            start_frame: c.start_frame + head_frames,
-            end_frame: c.end_frame + head_frames,
-            text: c.text,
-        })
-        .collect();
-    write_dcst_frames(&cues, lang, fps, opts, out)
-}
-
-/// Write a reel's DCST from frame-based cues (already rebased to reel-local 0),
-/// returning the ancillary resources the timed-text MXF wraps alongside it.
-pub fn write_dcst_frames(
-    cues: &[SubCue],
-    lang: &str,
-    fps: u32,
-    opts: &SubtitleOptions,
-    out: &Path,
-) -> Result<Vec<(PathBuf, [u8; 16])>, String> {
-    let styled = styled_from_frames(cues, fps);
-    write_dcst_styled(&styled, lang, fps, opts, 0, out)
+    let cues = load_cues_for_package(input, fps)?;
+    write_dcst_styled(&cues, lang, fps, opts, head_frames, out)
 }
 
 /// The cues a reel of a subtitled composition carries when none of its own fall
 /// inside it: one space at the reel start, one second long. ST 428-7 has no
 /// document without a cue in it, and a composition with subtitles needs a track
 /// on every reel, so this is the placeholder DCP-o-matic writes for such a reel.
-pub fn placeholder_cues(fps: u32) -> Vec<SubCue> {
-    let rate = fps.max(1) as u64;
-    vec![SubCue {
-        start_frame: 0,
-        end_frame: rate * PLACEHOLDER_CUE_SECONDS,
-        text: PLACEHOLDER_CUE_TEXT.to_string(),
-    }]
-}
-
-/// [`placeholder_cues`] for the callers that work in styled cues.
 pub fn placeholder_styled_cues(fps: u32) -> Vec<StyledCue> {
-    styled_from_frames(&placeholder_cues(fps), fps)
+    let rate = u64::from(fps.max(1));
+    vec![StyledCue::text(
+        0,
+        frame_milliseconds(rate * PLACEHOLDER_CUE_SECONDS, fps),
+        vec![StyledRun::plain(PLACEHOLDER_CUE_TEXT)],
+    )]
 }
 
-/// Frame-based cues as styled cues. The millisecond time rounds up, so the
-/// renderer's own truncating conversion back to frames at the same rate lands on
-/// the frame the cue came from.
-fn styled_from_frames(cues: &[SubCue], fps: u32) -> Vec<StyledCue> {
-    let fps64 = fps.max(1) as u64;
-    let to_ms = |frames: u64| (frames * 1000).div_ceil(fps64);
-    cues.iter()
-        .map(|c| {
-            StyledCue::text(
-                to_ms(c.start_frame),
-                to_ms(c.end_frame),
-                vec![StyledRun::plain(&c.text)],
-            )
-        })
-        .collect()
+// rounds up, so the DCST writer's truncating conversion back lands on the same frame
+fn frame_milliseconds(frames: u64, fps: u32) -> u64 {
+    (frames * 1000).div_ceil(u64::from(fps.max(1)))
 }
 
 /// Milliseconds to Interop "HH:MM:SS.mmm".
@@ -1024,19 +859,15 @@ fn ms_to_interop(ms: u64) -> String {
 /// command's output, which is a document on its own: nothing wraps it, so it
 /// carries no embedded font and its `Font` names none.
 fn generate_smpte_ttml(
-    entries: &[SrtEntry],
+    cues: &[StyledCue],
     lang: &str,
     font_size: u32,
     font_color: &str,
     fps: u32,
-    vposition: f64,
+    vposition: Option<f64>,
 ) -> String {
-    let cues: Vec<StyledCue> = entries
-        .iter()
-        .map(|e| StyledCue::text(e.start_ms, e.end_ms, vec![StyledRun::plain(&e.text)]))
-        .collect();
     let opts = SubtitleOptions {
-        vposition: Some(vposition),
+        vposition,
         appearance: TimedTextAppearance {
             font_size: Some(font_size),
             colour: Some(font_color.to_string()),
@@ -1044,11 +875,11 @@ fn generate_smpte_ttml(
         },
         ..SubtitleOptions::default()
     };
-    render_dcst_styled(&cues, lang, fps, &opts, None, &[], 0)
+    render_dcst_styled(cues, lang, fps, &opts, None, &[], 0)
 }
 
 fn generate_interop_xml(
-    entries: &[SrtEntry],
+    cues: &[StyledCue],
     lang: &str,
     font_size: u32,
     font_color: &str,
@@ -1066,16 +897,18 @@ fn generate_interop_xml(
         "  <Font Id=\"font1\" Color=\"{font_color}\" Size=\"{font_size}\" Effect=\"shadow\" EffectColor=\"000000\">\n"
     ));
 
-    for (i, entry) in entries.iter().enumerate() {
+    let spacing = line_spacing(font_size);
+    for (i, entry) in cues.iter().enumerate() {
         xml.push_str(&format!(
             "    <Subtitle SpotNumber=\"{}\" TimeIn=\"{}\" TimeOut=\"{}\" FadeUpTime=\"2\" FadeDownTime=\"2\">\n",
             i + 1,
             ms_to_interop(entry.start_ms),
             ms_to_interop(entry.end_ms),
         ));
-        let lines: Vec<&str> = entry.text.split('\n').collect();
+        let text = entry.plain_text();
+        let lines: Vec<&str> = text.split('\n').collect();
         for (j, line) in lines.iter().enumerate() {
-            let vpos = line_vposition(vposition, lines.len(), j);
+            let vpos = vposition + (lines.len() - 1 - j) as f64 * spacing;
             xml.push_str(&format!(
                 "      <Text Vposition=\"{vpos:.1}\" VAlign=\"bottom\" HAlign=\"center\">{}</Text>\n",
                 postkit::packaging::escape_xml(line)
@@ -1096,7 +929,7 @@ pub fn convert_srt_to_dcp_xml(
     output: &Path,
     language: &str,
     fps: u32,
-    vposition: f64,
+    vposition: Option<f64>,
 ) -> Result<(), String> {
     let config = SubtitleConfig {
         input_file: input.to_path_buf(),
@@ -1160,16 +993,14 @@ fn placement(cue: &StyledCue, opts: &SubtitleOptions) -> (&'static str, &'static
         .map(norm_valign)
         .or_else(|| cue.valign.map(valign_str))
         .unwrap_or("bottom");
-    let base = opts.vposition.unwrap_or_else(|| {
-        // images carry a real SMPTE-style Vposition; text-cue vposition is not reliable
-        if cue.image.is_some() {
-            cue.vposition
-                .map(|v| v as f64)
-                .unwrap_or_else(|| default_base(valign))
-        } else {
-            default_base(valign)
-        }
-    });
+    // a cue's own vposition is measured from its own anchor, which a forced anchor replaces
+    let cue_position = cue
+        .vposition
+        .filter(|_| cue.image.is_some() || opts.valign.is_none());
+    let base = opts
+        .vposition
+        .or(cue_position.map(f64::from))
+        .unwrap_or_else(|| default_base(valign));
     (halign, valign, base)
 }
 
@@ -1189,15 +1020,29 @@ fn norm_valign(s: &str) -> &'static str {
     }
 }
 
-/// Vposition for line `j` of an `n`-line cue anchored at `valign`, base `base`.
-/// Bottom stacks upward (last line at base), top grows downward, centre spreads
-/// around the base.
-fn stacked_vpos(valign: &str, base: f64, n: usize, j: usize) -> f64 {
-    match valign {
-        "top" => base + j as f64 * LINE_SPACING,
-        "center" => base + ((n - 1) as f64 / 2.0 - j as f64) * LINE_SPACING,
-        _ => base + (n - 1 - j) as f64 * LINE_SPACING,
+/// Vposition for each line of a cue anchored at `valign`, base `base`. Bottom
+/// stacks upward (last line at base), top grows downward, centre spreads around
+/// the base. Each gap is the spacing of the larger of the two lines it separates.
+fn stacked_vpositions(valign: &str, base: f64, lines: &[Vec<StyledRun>], spacing: f64) -> Vec<f64> {
+    let line_scale = |line: &Vec<StyledRun>| {
+        line.iter()
+            .map(|run| f64::from(run.font_scale.unwrap_or(1.0)))
+            .fold(0.0_f64, f64::max)
+    };
+    let mut offsets = vec![0.0];
+    for pair in lines.windows(2) {
+        let gap = spacing * line_scale(&pair[0]).max(line_scale(&pair[1]));
+        offsets.push(offsets.last().copied().unwrap_or_default() + gap);
     }
+    let span = offsets.last().copied().unwrap_or_default();
+    offsets
+        .iter()
+        .map(|offset| match valign {
+            "top" => base + offset,
+            "center" => base + span / 2.0 - offset,
+            _ => base + span - offset,
+        })
+        .collect()
 }
 
 /// Split a cue's runs into lines (each a run list), breaking at '\n'.
@@ -1222,8 +1067,10 @@ fn cue_lines(cue: &StyledCue) -> Vec<Vec<StyledRun>> {
 
 /// Render one line's runs to DCST Text content, using inline `<dcst:Font>` spans
 /// only where a run carries styling.
-fn render_line(runs: &[StyledRun]) -> String {
-    let plain = |r: &StyledRun| !r.italic && !r.bold && !r.underline && r.color.is_none();
+fn render_line(runs: &[StyledRun], track_font_size: u32) -> String {
+    let plain = |r: &StyledRun| {
+        !r.italic && !r.bold && !r.underline && r.color.is_none() && r.font_scale.is_none()
+    };
     let mut s = String::new();
     for r in runs {
         let esc = postkit::packaging::escape_xml(&r.text);
@@ -1242,6 +1089,10 @@ fn render_line(runs: &[StyledRun]) -> String {
             }
             if let Some(c) = r.color {
                 attrs.push_str(&format!(" Color=\"{}\"", argb(c)));
+            }
+            if let Some(scale) = r.font_scale {
+                let size = (f64::from(track_font_size) * f64::from(scale)).round();
+                attrs.push_str(&format!(" Size=\"{size}\""));
             }
             s.push_str(&format!("<dcst:Font{attrs}>{esc}</dcst:Font>"));
         }
@@ -1267,6 +1118,8 @@ fn render_dcst_styled(
         .map(|z| format!(" Zposition=\"{z}\""))
         .unwrap_or_default();
     let fps64 = fps.max(1) as u64;
+    let track_font_size = opts.appearance.font_size.unwrap_or(DEFAULT_TIMED_TEXT_SIZE);
+    let spacing = line_spacing(track_font_size);
 
     let mut xml = String::new();
     xml.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
@@ -1325,12 +1178,11 @@ fn render_dcst_styled(
                 .into_iter()
                 .filter(|l| l.iter().any(|r| !r.text.is_empty()))
                 .collect();
-            let n = lines.len().max(1);
-            for (j, line) in lines.iter().enumerate() {
-                let vpos = stacked_vpos(valign, base, n, j);
+            let vpositions = stacked_vpositions(valign, base, &lines, spacing);
+            for (line, vpos) in lines.iter().zip(vpositions) {
                 xml.push_str(&format!(
                     "        <dcst:Text Vposition=\"{vpos:.1}\" Valign=\"{valign}\" Halign=\"{halign}\"{z_attr}>{}</dcst:Text>\n",
-                    render_line(line)
+                    render_line(line, track_font_size)
                 ));
             }
         }
@@ -1407,6 +1259,33 @@ mod trim_tests {
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_converted_cue_keeps_its_own_position_unless_one_is_forced() {
+        let dir = tempfile::tempdir().unwrap();
+        let ass = dir.path().join("top.ass");
+        std::fs::write(
+            &ass,
+            "[Script Info]\nScriptType: v4.00+\nPlayResY: 1000\n\n[V4+ Styles]\n\
+             Format: Name, Fontname, Fontsize, PrimaryColour, Bold, Italic, Underline, Alignment, MarginV\n\
+             Style: Default,Arial,40,&H00FFFFFF,0,0,0,8,100\n\n[Events]\n\
+             Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n\
+             Dialogue: 0,0:00:01.00,0:00:02.00,Default,,0,0,0,,up top\n",
+        )
+        .unwrap();
+        let xml = dir.path().join("out.xml");
+
+        convert_srt_to_dcp_xml(&ass, &xml, "en", 24, None).unwrap();
+        let own = std::fs::read_to_string(&xml).unwrap();
+        assert!(own.contains(r#"Vposition="10.0" Valign="top""#), "{own}");
+
+        convert_srt_to_dcp_xml(&ass, &xml, "en", 24, Some(20.0)).unwrap();
+        let forced = std::fs::read_to_string(&xml).unwrap();
+        assert!(
+            forced.contains(r#"Vposition="20.0" Valign="top""#),
+            "{forced}"
+        );
+    }
+
     /// A reel of a subtitled composition that no cue falls into still carries a
     /// subtitle asset, and what it carries is one space from the reel start.
     #[test]
@@ -1463,12 +1342,12 @@ mod tests {
 
     #[test]
     fn two_line_cue_anchors_at_bottom() {
-        let entries = [SrtEntry {
-            start_ms: 1000,
-            end_ms: 4000,
-            text: "line one\nline two".to_string(),
-        }];
-        let xml = generate_smpte_ttml(&entries, "en", 42, "FFFFFFFF", 24, DEFAULT_VPOSITION);
+        let entries = [StyledCue::text(
+            1000,
+            4000,
+            vec![StyledRun::plain("line one\nline two")],
+        )];
+        let xml = generate_smpte_ttml(&entries, "en", 42, "FFFFFFFF", 24, Some(DEFAULT_VPOSITION));
         // last line at 8%, the line above it at 15%, both anchored to the bottom
         assert!(
             xml.contains("Vposition=\"15.0\" Valign=\"bottom\""),
@@ -1486,11 +1365,11 @@ mod tests {
 
     #[test]
     fn interop_two_line_cue_anchors_at_bottom() {
-        let entries = [SrtEntry {
-            start_ms: 1000,
-            end_ms: 4000,
-            text: "line one\nline two".to_string(),
-        }];
+        let entries = [StyledCue::text(
+            1000,
+            4000,
+            vec![StyledRun::plain("line one\nline two")],
+        )];
         let xml = generate_interop_xml(&entries, "en", 42, "FFFFFFFF", DEFAULT_VPOSITION);
         assert!(
             xml.contains("Vposition=\"15.0\" VAlign=\"bottom\""),
@@ -1501,12 +1380,8 @@ mod tests {
 
     #[test]
     fn custom_vposition_shifts_the_block() {
-        let entries = [SrtEntry {
-            start_ms: 0,
-            end_ms: 1000,
-            text: "solo".to_string(),
-        }];
-        let xml = generate_smpte_ttml(&entries, "en", 42, "FFFFFFFF", 24, 12.0);
+        let entries = [StyledCue::text(0, 1000, vec![StyledRun::plain("solo")])];
+        let xml = generate_smpte_ttml(&entries, "en", 42, "FFFFFFFF", 24, Some(12.0));
         assert!(xml.contains("Vposition=\"12.0\""), "{xml}");
     }
 
@@ -1518,6 +1393,21 @@ mod tests {
 
     /// A font in the repo, so a test that only needs some font does not depend on
     /// what faces the machine running it carries.
+    #[test]
+    fn a_character_the_subtitle_font_lacks_is_refused_before_the_build() {
+        let dir = tempfile::tempdir().unwrap();
+        let srt = dir.path().join("subs.srt");
+        std::fs::write(&srt, "1\n00:00:01,000 --> 00:00:02,000\nhi \u{3042}\n").unwrap();
+        let error = check_timed_text_readable(&srt, 24, Some(&fixture_font())).unwrap_err();
+        assert!(
+            error.contains("U+3042") && error.contains("00:00:01.000"),
+            "{error}"
+        );
+
+        std::fs::write(&srt, "1\n00:00:01,000 --> 00:00:02,000\nhi\n").unwrap();
+        check_timed_text_readable(&srt, 24, Some(&fixture_font())).unwrap();
+    }
+
     fn fixture_font() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/LiberationSans-Regular.ttf")
     }
@@ -1824,12 +1714,8 @@ mod tests {
     /// conversion command embeds nothing, so its `Font` names nothing either.
     #[test]
     fn a_document_with_no_load_font_leaves_the_font_unnamed() {
-        let entries = [SrtEntry {
-            start_ms: 0,
-            end_ms: 1000,
-            text: "solo".to_string(),
-        }];
-        let xml = generate_smpte_ttml(&entries, "en", 42, "FFFFFFFF", 24, DEFAULT_VPOSITION);
+        let entries = [StyledCue::text(0, 1000, vec![StyledRun::plain("solo")])];
+        let xml = generate_smpte_ttml(&entries, "en", 42, "FFFFFFFF", 24, Some(DEFAULT_VPOSITION));
         assert!(!xml.contains("LoadFont"), "{xml}");
         assert!(
             xml.contains("<dcst:Font Color=\"FFFFFFFF\""),
@@ -1843,11 +1729,15 @@ mod tests {
     #[test]
     fn frame_cues_keep_their_frame_after_the_round_trip_through_milliseconds() {
         const FPS: u32 = 24;
-        let cues: Vec<SubCue> = (0..FPS as u64 * 3)
-            .map(|f| SubCue {
-                start_frame: f,
-                end_frame: f + 1,
-                text: format!("cue {f}"),
+        let frames: Vec<u64> = (0..FPS as u64 * 3).collect();
+        let cues: Vec<StyledCue> = frames
+            .iter()
+            .map(|&f| {
+                StyledCue::text(
+                    frame_milliseconds(f, FPS),
+                    frame_milliseconds(f + 1, FPS),
+                    vec![StyledRun::plain(format!("cue {f}"))],
+                )
             })
             .collect();
         let dir = tempfile::tempdir().unwrap();
@@ -1856,37 +1746,15 @@ mod tests {
             font_path: Some(fixture_font()),
             ..Default::default()
         };
-        write_dcst_styled(&styled_from_frames(&cues, FPS), "en", FPS, &opts, 0, &out).unwrap();
+        write_dcst_styled(&cues, "en", FPS, &opts, 0, &out).unwrap();
         let xml = std::fs::read_to_string(&out).unwrap();
-        for cue in &cues {
-            let time_in = frames_to_dcst(cue.start_frame, FPS);
-            let time_out = frames_to_dcst(cue.end_frame, FPS);
+        for &frame in &frames {
+            let time_in = frames_to_dcst(frame, FPS);
+            let time_out = frames_to_dcst(frame + 1, FPS);
             assert!(
                 xml.contains(&format!("TimeIn=\"{time_in}\" TimeOut=\"{time_out}\"")),
-                "frame {} kept its timecode: {xml}",
-                cue.start_frame
+                "frame {frame} kept its timecode: {xml}"
             );
         }
-    }
-
-    #[test]
-    fn detect_kind_by_extension_and_content() {
-        let dir = tempfile::tempdir().unwrap();
-        let srt = write(dir.path(), "a.srt", "x");
-        assert_eq!(detect_subtitle_kind(&srt).unwrap(), SubtitleInputKind::Srt);
-        let smpte = write(dir.path(), "b.xml", "<dcst:SubtitleReel/>");
-        assert_eq!(
-            detect_subtitle_kind(&smpte).unwrap(),
-            SubtitleInputKind::SmpteDcstPassthrough
-        );
-        let interop = write(
-            dir.path(),
-            "c.xml",
-            "<DCSubtitle><Subtitle><Image>x.png</Image></Subtitle></DCSubtitle>",
-        );
-        assert_eq!(
-            detect_subtitle_kind(&interop).unwrap(),
-            SubtitleInputKind::InteropPng
-        );
     }
 }

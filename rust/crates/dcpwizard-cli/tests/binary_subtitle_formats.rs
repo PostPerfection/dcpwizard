@@ -109,13 +109,85 @@ fn write_source(directory: &Path) -> PathBuf {
     path
 }
 
-#[test]
-fn a_pac_subtitle_file_reaches_the_packaged_timed_text_track() {
+// EBU Tech 3264: a 1024 byte GSI block, then 128 byte TTI blocks whose
+// timecodes are hours, minutes, seconds and frames at the disk format's rate
+const STL_GSI_BYTES: usize = 1024;
+const STL_TTI_BYTES: usize = 128;
+const STL_LAST_BLOCK: u8 = 0xFF;
+const STL_JUSTIFY_CENTRE: u8 = 2;
+const STL_BOTTOM_ROW: u8 = 21;
+const STL_UNUSED_SPACE: u8 = 0x8F;
+const STL_ITALICS_ON: u8 = 0x80;
+const STL_ITALICS_OFF: u8 = 0x81;
+
+struct StlCue {
+    // seconds and frames at 25 fps
+    start: [u8; 2],
+    end: [u8; 2],
+    text: &'static str,
+    expected_start_ms: u64,
+    expected_end_ms: u64,
+}
+
+const STL_CUES: [StlCue; 2] = [
+    StlCue {
+        start: [0, 10],
+        end: [1, 5],
+        text: "HELLO",
+        expected_start_ms: 400,
+        expected_end_ms: 1200,
+    },
+    StlCue {
+        start: [2, 0],
+        end: [3, 10],
+        text: "WORLD",
+        expected_start_ms: 2000,
+        expected_end_ms: 3400,
+    },
+];
+
+fn stl_block(subtitle_number: u16, cue: &StlCue) -> Vec<u8> {
+    let mut block = vec![0u8];
+    block.extend_from_slice(&subtitle_number.to_le_bytes());
+    block.push(STL_LAST_BLOCK);
+    block.push(0);
+    block.extend_from_slice(&[0, 0, cue.start[0], cue.start[1]]);
+    block.extend_from_slice(&[0, 0, cue.end[0], cue.end[1]]);
+    block.push(STL_BOTTOM_ROW);
+    block.push(STL_JUSTIFY_CENTRE);
+    block.push(0);
+    block.push(STL_ITALICS_ON);
+    block.extend_from_slice(cue.text.as_bytes());
+    block.push(STL_ITALICS_OFF);
+    block.resize(STL_TTI_BYTES, STL_UNUSED_SPACE);
+    block
+}
+
+fn write_stl(path: &Path) {
+    let mut bytes = vec![b' '; STL_GSI_BYTES];
+    bytes[0..3].copy_from_slice(b"850");
+    bytes[3..11].copy_from_slice(b"STL25.01");
+    bytes[11] = b'1';
+    bytes[12..14].copy_from_slice(b"00");
+    bytes[253..255].copy_from_slice(b"23");
+    for (number, cue) in STL_CUES.iter().enumerate() {
+        bytes.extend(stl_block(number as u16 + 1, cue));
+    }
+    std::fs::write(path, bytes).unwrap();
+}
+
+struct ExpectedCue {
+    text: &'static str,
+    start_ms: u64,
+    end_ms: u64,
+}
+
+fn package_and_check_cues(subtitle_name: &str, write: fn(&Path), expected: &[ExpectedCue]) {
     let directory = TempDir::new().unwrap();
     let config_home = TempDir::new().unwrap();
     let source = write_source(directory.path());
-    let subtitle = directory.path().join("cues.pac");
-    write_pac(&subtitle);
+    let subtitle = directory.path().join(subtitle_name);
+    write(&subtitle);
     let out = directory.path().join("dcp");
 
     Command::cargo_bin("dcpwizard")
@@ -124,7 +196,7 @@ fn a_pac_subtitle_file_reaches_the_packaged_timed_text_track() {
         .args([
             "create",
             "--title",
-            "Pac Subs",
+            "Binary Subs",
             "--video",
             source.to_str().unwrap(),
             "--subtitle",
@@ -138,24 +210,50 @@ fn a_pac_subtitle_file_reaches_the_packaged_timed_text_track() {
 
     // read back through the CPL and the timed-text MXF, the only copy the
     // package keeps: the staged DCST XML is removed with the other scratch
-    let cues = dcpwizard_core::subtitle_extract::extract_cues(&out.join("Pac Subs"))
+    let cues = dcpwizard_core::subtitle_extract::extract_cues(&out.join("Binary Subs"))
         .expect("the packaged subtitle track has to read back");
-    assert_eq!(cues.len(), PAC_CUES.len(), "{cues:?}");
-    for (read, wrote) in cues.iter().zip(PAC_CUES.iter()) {
+    assert_eq!(cues.len(), expected.len(), "{cues:?}");
+    for (read, wrote) in cues.iter().zip(expected) {
         assert_eq!(read.text, wrote.text, "{cues:?}");
         assert!(
-            read.start_ms.abs_diff(wrote.expected_start_ms) <= ONE_FRAME_MS,
-            "{} starts at {} ms against the {} ms the PAC named",
+            read.start_ms.abs_diff(wrote.start_ms) <= ONE_FRAME_MS,
+            "{} starts at {} ms against the {} ms {subtitle_name} named",
             wrote.text,
             read.start_ms,
-            wrote.expected_start_ms
+            wrote.start_ms
         );
         assert!(
-            read.end_ms.abs_diff(wrote.expected_end_ms) <= ONE_FRAME_MS,
-            "{} ends at {} ms against the {} ms the PAC named",
+            read.end_ms.abs_diff(wrote.end_ms) <= ONE_FRAME_MS,
+            "{} ends at {} ms against the {} ms {subtitle_name} named",
             wrote.text,
             read.end_ms,
-            wrote.expected_end_ms
+            wrote.end_ms
         );
     }
+}
+
+#[test]
+fn a_pac_subtitle_file_reaches_the_packaged_timed_text_track() {
+    let expected: Vec<ExpectedCue> = PAC_CUES
+        .iter()
+        .map(|cue| ExpectedCue {
+            text: cue.text,
+            start_ms: cue.expected_start_ms,
+            end_ms: cue.expected_end_ms,
+        })
+        .collect();
+    package_and_check_cues("cues.pac", write_pac, &expected);
+}
+
+#[test]
+fn an_ebu_stl_subtitle_file_reaches_the_packaged_timed_text_track() {
+    let expected: Vec<ExpectedCue> = STL_CUES
+        .iter()
+        .map(|cue| ExpectedCue {
+            text: cue.text,
+            start_ms: cue.expected_start_ms,
+            end_ms: cue.expected_end_ms,
+        })
+        .collect();
+    package_and_check_cues("cues.stl", write_stl, &expected);
 }

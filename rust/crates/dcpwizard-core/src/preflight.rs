@@ -234,8 +234,10 @@ pub fn warn_dropped_override_tags_in_plan(plan: &CreatePlan) {
     .flatten()
     {
         // a file that does not parse is already a refusal
-        if let Ok(parsed) = crate::subtitle::load_styled_cues(path) {
-            crate::subtitle::warn_dropped_override_tags(&parsed.dropped_override_tags);
+        if let Ok(parsed) =
+            postkit::subtitle_formats::load::load_styled_cues(path, f64::from(plan.fps))
+        {
+            crate::subtitle::warn_dropped_override_tags(&parsed.warnings);
         }
     }
 }
@@ -773,7 +775,7 @@ fn check_timed_text(plan: &CreatePlan) -> Result<(), String> {
         .flatten()
         .filter(|path| path.exists())
     {
-        crate::subtitle::check_timed_text_readable(path)?;
+        crate::subtitle::check_timed_text_readable(path, plan.fps, plan.subtitle_font.as_deref())?;
     }
     Ok(())
 }

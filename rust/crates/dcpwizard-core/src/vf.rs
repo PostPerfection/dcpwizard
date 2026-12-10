@@ -1063,14 +1063,13 @@ fn prepare_timed_text(
         .and_then(|e| e.to_str())
         .is_some_and(|e| e.eq_ignore_ascii_case("xml"));
 
-    // SRT gets converted to a temp DCST; supplied XML is wrapped as-is.
     let mut temp_dcst: Option<PathBuf> = None;
     let mut resources = Vec::new();
     let dcst_path = if is_xml {
         input.to_path_buf()
     } else {
         let tmp = vf_dir.join(format!("{prefix}_{}.xml", uuid::Uuid::new_v4()));
-        match crate::subtitle::srt_to_shifted_dcst(input, 0, lang, fps, opts, &tmp) {
+        match crate::subtitle::subtitle_file_to_dcst(input, 0, lang, fps, opts, &tmp) {
             Ok(r) => resources = r,
             Err(e) => {
                 tracing::error!("{prefix} conversion failed: {e}");

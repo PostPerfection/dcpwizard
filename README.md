@@ -78,7 +78,7 @@ Free and open-source alternative to easyDCP Creator+.
 ### Subtitles & Captions
 - **SRT → SMPTE / Interop subtitle XML** conversion, anchored near the bottom with configurable `--vposition` (percent from the bottom, default 8%)
 - **Subtitle packaging** into a DCP timed-text track (ST 428-7 DCST wrapped as an MXF, registered in the CPL) via `create --subtitle`
-- **Input formats** beyond SRT: `create --subtitle` accepts `.ass`/`.ssa` (styling + alignment), `.pac` (EBU binary, Latin codepage), `.mks`/`.mkv` (Matroska subtitle stream via ffmpeg), `.fcpxml` (captions/titles) and an Interop `DCSubtitle` XML carrying PNG bitmap subs. Styling (italic/bold/underline/colour) and per-cue alignment/position are carried into the DCST; supplied SMPTE DCST XML is still wrapped unchanged.
+- **Input formats** beyond SRT: `create --subtitle` accepts `.ass`/`.ssa` (styling + alignment), `.vtt`/`.webvtt`, `.pac` (Screen Electronics PAC, Latin codepage), `.stl` (EBU STL, Tech 3264, every character code table, timecodes kept as written, or Spruce STL, which counts frames at the job's rate), `.scc` (CEA-608 pop-on captions), `.mks`/`.mkv` (Matroska subtitle stream via ffmpeg), `.fcpxml` (captions/titles) and an Interop `DCSubtitle` XML carrying PNG bitmap subs. Styling (italic/bold/underline/colour/size), including SRT's `<i>`, `<b>`, `<u>` and `<font color>` tags, and per-cue alignment/position are carried into the DCST. Text files in any charset are read. Supplied SMPTE DCST XML is still wrapped unchanged.
 - **Placement controls** on `create`: `--subtitle-halign left|center|right`, `--subtitle-valign top|center|bottom` (top-anchored subtitles grow downward), `--subtitle-vposition <pct>`, so SRT is no longer always centred-bottom
 - **3D subtitle depth** via `create --subtitle-zposition <v>` (SMPTE ST 428-7 Zposition emitted on every cue). Note: the timed-text descriptor's "Z-Position In Use" flag is not set by the current asdcplib writer.
 - **RTL subtitles** (`create --subtitle-rtl auto|on|off`, default auto): Hebrew/Arabic is reshaped and reordered to visual order so servers that skip the bidi algorithm render it correctly
@@ -88,7 +88,7 @@ Free and open-source alternative to easyDCP Creator+.
 - **Subtitle editing** on standalone files via `subtitle-edit`: `--list` cues, `--shift-ms` all cues, or `--index N` with `--text` / `--set-start-ms`+`--set-end-ms`, written back as SRT (it edits source files, never subtitles inside a finished DCP)
 - **Subtitle extraction** from a DCP or subtitle asset back to `.srt` (timed) or `.txt` (text only) via `subtitle-extract`; reads MXF-wrapped ST 428-7 and loose SMPTE/Interop XML, concatenating reels with their timeline offsets
 - **Multilingual subtitles** with RFC 5646 language tags
-- **Burn-in during the encode** via `create --burn-subtitle <file>` (+ `--burn-subtitle-font <ttf/otf>`): the cues are drawn into the picture as it encodes, so a burnt festival print costs one generation rather than two. Takes SRT, ASS/SSA, PAC, MKS, FCPXML and Interop DCSubtitle, not a supplied SMPTE DCST, and covers video, image sequences and held stills. Burnt text is part of the image and registers no timed-text track; the same file cannot be both, and burning onto an already-X'Y'Z' source or a J2K directory is refused
+- **Burn-in during the encode** via `create --burn-subtitle <file>` (+ `--burn-subtitle-font <ttf/otf>`): the cues are drawn into the picture as it encodes, so a burnt festival print costs one generation rather than two. Takes SRT, WebVTT, ASS/SSA, PAC, EBU or Spruce STL, SCC, MKS, FCPXML and Interop DCSubtitle, not a supplied SMPTE DCST, and covers video, image sequences and held stills. Burnt text is part of the image and registers no timed-text track; the same file cannot be both, and burning onto an already-X'Y'Z' source or a J2K directory is refused
 - **Burn-in appearance** on `create`: `--burn-font-size <pct of frame height>`, `--burn-colour <RRGGBB[AA]>`, `--burn-effect none|outline|shadow`, `--burn-effect-colour <RRGGBB[AA]>`, `--burn-outline-width <pct of text height>`, `--burn-line-height <multiple of text height>`, `--burn-margin <pct of frame height>`, `--burn-x-scale`, `--burn-y-scale`, `--burn-fade-up <ms>` and `--burn-fade-down <ms>`. Each is laid over postkit's burn defaults, so an unnamed one keeps the value it always had. Any of them without `--burn-subtitle` is refused by name
 - **Subtitle burn-in as a standalone pass** via `burnin`, for a review copy rather than a package: it writes a video file, so a DCP burn goes through `create --burn-subtitle` instead of this. It takes SRT, ASS/SSA and WebVTT, and a SMPTE or Interop subtitle XML or MXF, which is written out as SRT before the burn. `--font-size`, `--colour <RRGGBB>` and `--position top|center|bottom` style the cues, and `--video-codec <encoder>` with `--crf <n>` name the output encoder and its quality rather than leaving both to ffmpeg's guess from the output file name: `--video-codec libx264 --crf 0` writes a lossless copy
 
@@ -803,11 +803,11 @@ dcpwizard completion bash >> ~/.bashrc
 dcpwizard completion zsh >> ~/.zshrc
 dcpwizard completion fish > ~/.config/fish/completions/dcpwizard.fish
 
-# Convert SRT subtitles to SMPTE DCP XML
+# Convert a subtitle file to SMPTE DCP XML, cues keep their own positions unless --vposition is given
 dcpwizard subtitle-convert --input subs.srt --output subs.xml --language en
 
 # Subtitle track with placement, wrap, RTL and an embedded subset font.
-# --subtitle accepts .srt/.ass/.pac/.mks/.mkv/.fcpxml/Interop-PNG or SMPTE DCST XML.
+# --subtitle accepts .srt/.vtt/.ass/.pac/.stl/.scc/.mks/.mkv/.fcpxml/Interop-PNG or SMPTE DCST XML.
 dcpwizard create --title "My Film" --video ./j2k --output ./dcp \
     --subtitle subs.ass --subtitle-language ar \
     --subtitle-halign center --subtitle-valign bottom --subtitle-vposition 8 \
@@ -825,7 +825,7 @@ dcpwizard create --title "My Film" --video master.mov --output ./dcp \
     --burn-subtitle subs.srt --burn-colour FFFF00 --burn-effect outline \
     --burn-font-size 8 --burn-outline-width 6
 
-# Edit a standalone SRT, ASS, PAC, MKS, FCPXML or Interop PNG XML file, written
+# Edit a standalone SRT, WebVTT, ASS, PAC, STL, SCC, MKS, FCPXML or Interop PNG XML file, written
 # back as SRT. SMPTE DCST XML is wrapped unchanged and is not one of them, nor is
 # Interop XML without images
 dcpwizard subtitle-edit --input subs.srt --list

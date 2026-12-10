@@ -804,27 +804,6 @@ pub fn create_multi_reel_dcp(config: &DcpConfig, fps: u32) -> i32 {
     code
 }
 
-/// Cues whose start falls in `[range.start, range.end)`, rebased to a reel-local
-/// timeline (frame 0 = reel start) and clamped to the reel's end. A cue starting
-/// in this reel that overruns into the next is truncated at the reel boundary.
-pub(crate) fn rebase_cues_for_reel(
-    cues: &[crate::subtitle::SubCue],
-    range: ReelRange,
-) -> Vec<crate::subtitle::SubCue> {
-    cues.iter()
-        .filter(|c| c.start_frame >= range.start && c.start_frame < range.end)
-        .filter_map(|c| {
-            let start = c.start_frame - range.start;
-            let end = c.end_frame.min(range.end) - range.start;
-            (end > start).then(|| crate::subtitle::SubCue {
-                start_frame: start,
-                end_frame: end,
-                text: c.text.clone(),
-            })
-        })
-        .collect()
-}
-
 pub(crate) fn mxf_enc(k: &crate::encrypt::GeneratedKey) -> postkit::mxf_wrap::MxfEncryption {
     postkit::mxf_wrap::MxfEncryption {
         content_key: k.key,
@@ -1140,40 +1119,32 @@ mod tests {
 
     #[test]
     fn subtitle_cues_assigned_and_rebased_per_reel() {
-        use crate::subtitle::SubCue;
-        let cue = |s, e| SubCue {
-            start_frame: s,
-            end_frame: e,
-            text: "x".into(),
+        use postkit::subtitle_formats::{StyledCue, StyledRun};
+        // milliseconds at 24 fps that land on whole frames
+        let cue = |start_frame: u64, end_frame: u64| {
+            StyledCue::text(
+                (start_frame * 1000).div_ceil(24),
+                (end_frame * 1000).div_ceil(24),
+                vec![StyledRun::plain("x")],
+            )
         };
+        let frames = |cue: &StyledCue| (cue.start_ms * 24 / 1000, cue.end_ms * 24 / 1000);
         // reels: [0,1440) and [1440,2000)
         let cues = vec![
             cue(120, 192),   // reel 1, 5s..8s
             cue(1560, 1632), // reel 2, global 65s..68s
             cue(1430, 1500), // starts in reel 1, overruns into reel 2 -> clamped
         ];
-        let r1 = rebase_cues_for_reel(
-            &cues,
-            ReelRange {
-                start: 0,
-                end: 1440,
-            },
-        );
+        let r1 = crate::subtitle::rebase_styled_for_reel(&cues, 0, 1440, 24);
         assert_eq!(r1.len(), 2);
-        assert_eq!((r1[0].start_frame, r1[0].end_frame), (120, 192));
+        assert_eq!(frames(&r1[0]), (120, 192));
         // the boundary-crossing cue is truncated at the reel end
-        assert_eq!((r1[1].start_frame, r1[1].end_frame), (1430, 1440));
+        assert_eq!(frames(&r1[1]), (1430, 1440));
 
-        let r2 = rebase_cues_for_reel(
-            &cues,
-            ReelRange {
-                start: 1440,
-                end: 2000,
-            },
-        );
+        let r2 = crate::subtitle::rebase_styled_for_reel(&cues, 1440, 2000, 24);
         assert_eq!(r2.len(), 1);
         // global 1560 rebased to reel-local 120 (5s at 24fps)
-        assert_eq!((r2[0].start_frame, r2[0].end_frame), (120, 192));
+        assert_eq!(frames(&r2[0]), (120, 192));
     }
 
     #[test]

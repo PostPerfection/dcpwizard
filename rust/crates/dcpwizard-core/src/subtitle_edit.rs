@@ -12,17 +12,17 @@ pub struct EditCue {
     pub text: String,
 }
 
-/// Load any supported subtitle format into editable cues (styling flattened to
-/// plain text). A supplied SMPTE DCST XML is rejected: this edits source files,
-/// not finished timed-text tracks.
-pub fn load(path: &Path) -> Result<Vec<EditCue>, String> {
-    let cues = crate::subtitle::load_styled_cues(path)?.cues;
+/// Load any supported subtitle format into editable cues, styling and placement
+/// kept as SRT tags. A supplied SMPTE DCST XML is rejected: this edits source
+/// files, not finished timed-text tracks. `fps` reads Spruce STL frame counts.
+pub fn load(path: &Path, fps: u32) -> Result<Vec<EditCue>, String> {
+    let cues = postkit::subtitle_formats::load::load_styled_cues(path, f64::from(fps))?.cues;
     Ok(cues
         .iter()
         .map(|c| EditCue {
             start_ms: c.start_ms,
             end_ms: c.end_ms,
-            text: c.plain_text(),
+            text: postkit::subtitle_formats::srt::srt_text_with_tags(c),
         })
         .collect())
 }
@@ -130,7 +130,7 @@ mod tests {
         assert_eq!(c[1].end_ms, 8500);
         let srt = format_srt(&c);
         // re-parse via the shared SRT parser to confirm a valid round-trip
-        let back = postkit::subtitle_retime::parse_srt(&srt);
+        let back = postkit::subtitle_retime::parse_srt(&srt).unwrap();
         assert_eq!(back.len(), 2);
         assert_eq!(back[0].start_ms, 1500);
         assert_eq!(back[1].text, "world\ntwo");
