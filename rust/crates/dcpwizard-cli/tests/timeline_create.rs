@@ -198,12 +198,18 @@ fn two_trimmed_clips_build_one_reel_each() {
         .success();
     let package = output.join(TITLE);
 
+    assert_one_reel_per_kept_clip(&package);
+    let verified = dcpwizard_core::verify::verify_dcp(&package);
+    assert!(verified.valid, "verify errors: {:?}", verified.errors);
+}
+
+fn assert_one_reel_per_kept_clip(package: &Path) {
     assert_eq!(
-        reel_picture_durations(&package),
+        reel_picture_durations(package),
         vec![FIRST_KEPT, SECOND_KEPT],
         "each reel carries one clip's kept frames"
     );
-    let sounds: Vec<Vec<i32>> = files_starting_with(&package, "sound_")
+    let sounds: Vec<Vec<i32>> = files_starting_with(package, "sound_")
         .iter()
         .map(|sound| sound_samples(sound))
         .collect();
@@ -223,8 +229,138 @@ fn two_trimmed_clips_build_one_reel_each() {
         ],
         "each reel's sound runs as long as its picture"
     );
+}
+
+fn picture_is_encrypted(picture_mxf: &Path) -> bool {
+    let mut reader = asdcplib::jp2k::MxfReader::new();
+    reader
+        .open_read(&picture_mxf.to_string_lossy())
+        .expect("the picture MXF has to open");
+    reader.writer_info().expect("writer info").encrypted_essence
+}
+
+fn sound_is_encrypted(sound_mxf: &Path) -> bool {
+    let mut reader = asdcplib::pcm::MxfReader::new();
+    reader
+        .open_read(&sound_mxf.to_string_lossy())
+        .expect("the sound MXF has to open");
+    reader.writer_info().expect("writer info").encrypted_essence
+}
+
+fn signer_arguments(chain: &Path) -> Vec<std::ffi::OsString> {
+    let mut arguments = Vec::new();
+    for (flag, file) in [
+        ("--signer-cert", "signer.pem"),
+        ("--signer-key", "signer.key"),
+        ("--signer-chain", "intermediate.pem"),
+        ("--signer-chain", "root.pem"),
+    ] {
+        arguments.push(flag.into());
+        arguments.push(chain.join(file).into_os_string());
+    }
+    arguments
+}
+
+// a KDM starting on the day its signer certificate does is refused
+fn tomorrow() -> String {
+    (chrono::Utc::now() + chrono::Duration::days(1))
+        .format("%Y-%m-%dT%H:%M:%S+00:00")
+        .to_string()
+}
+
+#[test]
+fn an_encrypted_timeline_build_opens_under_one_kdm() {
+    let directory = TempDir::new().unwrap();
+    let config_home = TempDir::new().unwrap();
+    let timeline = two_clip_timeline(directory.path());
+    let output = directory.path().join("dcp");
+    // an encrypted package is only conformant with a signed CPL and PKL
+    let chain = directory.path().join("chain");
+    assert_eq!(
+        postkit::certificate::generate_chain("Timeline Test", &chain),
+        0,
+        "signer chain"
+    );
+
+    let keys = directory.path().join("KEYS.json");
+    create(config_home.path(), &timeline, &output)
+        .arg("--encrypt")
+        .arg("--key-out")
+        .arg(&keys)
+        .args(signer_arguments(&chain))
+        .assert()
+        .success();
+    let package = output.join(TITLE);
+
+    let pictures = files_starting_with(&package, "picture_");
+    let sounds = files_starting_with(&package, "sound_");
+    assert_eq!(
+        (pictures.len(), sounds.len()),
+        (2, 2),
+        "one picture and one sound per clip"
+    );
+    for picture in &pictures {
+        assert!(picture_is_encrypted(picture), "{}", picture.display());
+    }
+    for sound in &sounds {
+        assert!(sound_is_encrypted(sound), "{}", sound.display());
+    }
     let verified = dcpwizard_core::verify::verify_dcp(&package);
     assert!(verified.valid, "verify errors: {:?}", verified.errors);
+
+    let recipient = directory.path().join("screen.pem");
+    let recipient_key = directory.path().join("screen.key");
+    assert_eq!(
+        postkit::certificate::generate_certificate(&postkit::certificate::CertOptions {
+            cert_type: postkit::certificate::CertType::Leaf,
+            common_name: "screen".into(),
+            organization: "Cinema".into(),
+            output_cert: recipient.clone(),
+            output_key: recipient_key.clone(),
+            issuer_cert: chain.join("root.pem"),
+            issuer_key: chain.join("root.key"),
+            ..Default::default()
+        }),
+        0,
+        "recipient certificate"
+    );
+    let cpls = dcpwizard_core::multi_cpl::list_cpls(&package);
+    assert_eq!(cpls.len(), 1, "one CPL in {}", package.display());
+    let kdm = directory.path().join("kdm.xml");
+    Command::cargo_bin("dcpwizard")
+        .unwrap()
+        .env("XDG_CONFIG_HOME", config_home.path())
+        .args(["kdm", "--cpl-id", &cpls[0].id, "--content-title", TITLE])
+        .arg("--history-file")
+        .arg(directory.path().join("kdm-history.log"))
+        .args(["--valid-from", &tomorrow(), "--valid-to", "2 weeks"])
+        .arg("--cert")
+        .arg(&recipient)
+        .args(signer_arguments(&chain))
+        .arg("--keys")
+        .arg(&keys)
+        .arg("--output")
+        .arg(&kdm)
+        .assert()
+        .success();
+
+    let decrypted = directory.path().join("decrypted");
+    Command::cargo_bin("dcpwizard")
+        .unwrap()
+        .env("XDG_CONFIG_HOME", config_home.path())
+        .arg("decrypt")
+        .arg("--input")
+        .arg(&package)
+        .arg("--output")
+        .arg(&decrypted)
+        .arg("--kdm")
+        .arg(&kdm)
+        .arg("--recipient-key")
+        .arg(&recipient_key)
+        .assert()
+        .success();
+
+    assert_one_reel_per_kept_clip(&decrypted);
 }
 
 #[test]
