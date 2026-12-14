@@ -52,13 +52,13 @@ replaces = "dcp-wizard"
 assets = [
     ["target/release/dcpwizard", "usr/bin/", "755"],
     ["target/release/libgrokj2k.so.3", "usr/lib/dcpwizard/", "644"],
-    # sonames of the ffmpeg-mpv-builds v1.0.0 release the workflows pin
-    ["target/release/libavcodec.so.62", "usr/lib/dcpwizard/", "644"],
-    ["target/release/libavfilter.so.11", "usr/lib/dcpwizard/", "644"],
-    ["target/release/libavformat.so.62", "usr/lib/dcpwizard/", "644"],
-    ["target/release/libavutil.so.60", "usr/lib/dcpwizard/", "644"],
-    ["target/release/libswresample.so.6", "usr/lib/dcpwizard/", "644"],
-    ["target/release/libswscale.so.9", "usr/lib/dcpwizard/", "644"],
+    # sonames of the ffmpeg-mpv-builds v2.0.0 release the workflows pin
+    ["target/release/libavcodec.so.63", "usr/lib/dcpwizard/", "644"],
+    ["target/release/libavfilter.so.12", "usr/lib/dcpwizard/", "644"],
+    ["target/release/libavformat.so.63", "usr/lib/dcpwizard/", "644"],
+    ["target/release/libavutil.so.61", "usr/lib/dcpwizard/", "644"],
+    ["target/release/libswresample.so.7", "usr/lib/dcpwizard/", "644"],
+    ["target/release/libswscale.so.10", "usr/lib/dcpwizard/", "644"],
     ["../../../README.md", "usr/share/doc/dcpwizard/README.md", "644"],
     ["../../../CHANGELOG.md", "usr/share/doc/dcpwizard/CHANGELOG.md", "644"],
     ["target/release/THIRD-PARTY-LICENSES-ffmpeg-mpv.txt", "usr/share/doc/dcpwizard/THIRD-PARTY-LICENSES-ffmpeg-mpv.txt", "644"],

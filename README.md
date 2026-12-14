@@ -177,7 +177,7 @@ On Fedora, enable [RPM Fusion](https://rpmfusion.org/Configuration) first: ffmpe
 
 The `.AppImage` carries libmpv as well, and runs ffmpeg, xmlsec1 and xmllint from the PATH. The `.dmg` and the Windows installers carry FFmpeg and libmpv too.
 
-The bundled FFmpeg 8.1.3 and libmpv are the LGPL builds of the [ffmpeg-mpv-builds v1.0.0](https://github.com/PostPerfection/ffmpeg-mpv-builds/releases/tag/v1.0.0) release, whose `ffmpeg-mpv-sources.tar` holds their sources, and every package carries their licences as `THIRD-PARTY-LICENSES-ffmpeg-mpv.txt`.
+The bundled FFmpeg 9.1 and libmpv are the LGPL builds of the [ffmpeg-mpv-builds v2.0.0](https://github.com/PostPerfection/ffmpeg-mpv-builds/releases/tag/v2.0.0) release, whose `ffmpeg-mpv-sources.tar` holds their sources, and every package carries their licences as `THIRD-PARTY-LICENSES-ffmpeg-mpv.txt`.
 
 ### GPU builds
 
@@ -225,10 +225,10 @@ The dmg is written under `gui/src-tauri/target/release/bundle/dmg`, and its name
 
 ### Install from source
 
-Every build, the CLI included, links the FFmpeg 8.1.3 LGPL libraries, and the
+Every build, the CLI included, links the FFmpeg 9.1 LGPL libraries, and the
 desktop app also links libmpv. Both come from a
-[PostPerfection/ffmpeg-mpv-builds](https://github.com/PostPerfection/ffmpeg-mpv-builds/releases/tag/v1.0.0)
-release, v1.0.0 in CI. Unpack the archive for your platform, here to
+[PostPerfection/ffmpeg-mpv-builds](https://github.com/PostPerfection/ffmpeg-mpv-builds/releases/tag/v2.0.0)
+release, v2.0.0 in CI. Unpack the archive for your platform, here to
 `/path/to/ffmpeg-mpv`. On Linux and macOS put its `lib/pkgconfig` first on
 `PKG_CONFIG_PATH`, on Windows set `FFMPEG_DIR` to it and `MPV_LIB_DIR` to its
 `lib`. On Ubuntu 24.04 install the packages its

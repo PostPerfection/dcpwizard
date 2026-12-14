@@ -126,9 +126,9 @@ jobs:
           }
           echo "VCPKG_ROOT=$env:VCPKG_INSTALLATION_ROOT" >> $env:GITHUB_ENV
 
-      - uses: PostPerfection/ffmpeg-mpv-builds@v1.0.0
+      - uses: PostPerfection/ffmpeg-mpv-builds@v2.0.0
         with:
-          release: v1.0.0
+          release: v2.0.0
 
       - name: Setup grok
         uses: PostPerfection/setup-grok@v1.1.3
@@ -197,9 +197,9 @@ jobs:
           cd unpacked
           if [ "$RUNNER_OS" = "macOS" ]
           then
-            libavcodec=lib/libavcodec.62.dylib
+            libavcodec=lib/libavcodec.63.dylib
           else
-            libavcodec=lib/libavcodec.so.62
+            libavcodec=lib/libavcodec.so.63
           fi
           for file in "$libavcodec" THIRD-PARTY-LICENSES-ffmpeg-mpv.txt
           do
@@ -235,7 +235,7 @@ jobs:
           foreach ($runtime in "msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll") {
             if (-not (Test-Path (Join-Path unpacked $runtime))) { throw "the archive does not carry $runtime" }
           }
-          foreach ($file in "avcodec-62.dll", "THIRD-PARTY-LICENSES-ffmpeg-mpv.txt") {
+          foreach ($file in "avcodec-63.dll", "THIRD-PARTY-LICENSES-ffmpeg-mpv.txt") {
             if (-not (Test-Path (Join-Path unpacked $file))) { throw "the archive does not carry $file" }
           }
           # setup-grok and ffmpeg-mpv-builds put their bin directories on PATH, which a user's machine does not have
@@ -270,9 +270,9 @@ jobs:
           sudo apt-get -o Acquire::Retries=5 install -y pkg-config libxml2-dev libssl-dev libxerces-c-dev libasound2-dev patchelf
           cargo install cargo-deb
 
-      - uses: PostPerfection/ffmpeg-mpv-builds@v1.0.0
+      - uses: PostPerfection/ffmpeg-mpv-builds@v2.0.0
         with:
-          release: v1.0.0
+          release: v2.0.0
 
       - name: Setup grok
         uses: PostPerfection/setup-grok@v1.1.3
@@ -326,7 +326,7 @@ jobs:
           sudo apt-get -o Acquire::Retries=5 install -y "$package"
           env -u LD_LIBRARY_PATH dcpwizard --version
           env -u LD_LIBRARY_PATH ldd /usr/bin/dcpwizard
-          for library in libgrokj2k.so.3 libavcodec.so.62 libavfilter.so.11 libswscale.so.9
+          for library in libgrokj2k.so.3 libavcodec.so.63 libavfilter.so.12 libswscale.so.10
           do
             env -u LD_LIBRARY_PATH ldd /usr/bin/dcpwizard | grep -F "$library => /usr/lib/dcpwizard/$library"
           done
@@ -421,9 +421,9 @@ jobs:
           }
           echo "VCPKG_ROOT=$env:VCPKG_INSTALLATION_ROOT" >> $env:GITHUB_ENV
 
-      - uses: PostPerfection/ffmpeg-mpv-builds@v1.0.0
+      - uses: PostPerfection/ffmpeg-mpv-builds@v2.0.0
         with:
-          release: v1.0.0
+          release: v2.0.0
 
       - name: Setup grok
         uses: PostPerfection/setup-grok@v1.1.3
@@ -535,7 +535,7 @@ jobs:
           foreach ($dll in Get-ChildItem gui/src-tauri/*.dll) {
             if (-not (Test-Path (Join-Path $installDirectory $dll.Name))) { throw "the installer does not carry $($dll.Name)" }
           }
-          foreach ($file in "libmpv-2.dll", "avcodec-62.dll", "THIRD-PARTY-LICENSES-ffmpeg-mpv.txt") {
+          foreach ($file in "libmpv-2.dll", "avcodec-63.dll", "THIRD-PARTY-LICENSES-ffmpeg-mpv.txt") {
             if (-not (Test-Path (Join-Path $installDirectory $file))) { throw "the installer does not carry $file" }
           }
           $env:PATH = @("$env:SystemRoot\System32", $installDirectory) -join [IO.Path]::PathSeparator
@@ -577,7 +577,7 @@ jobs:
           foreach ($dll in Get-ChildItem gui/src-tauri/*.dll) {
             if (-not (Test-Path (Join-Path $installDirectory $dll.Name))) { throw "the msi does not carry $($dll.Name)" }
           }
-          foreach ($file in "libmpv-2.dll", "avcodec-62.dll", "THIRD-PARTY-LICENSES-ffmpeg-mpv.txt") {
+          foreach ($file in "libmpv-2.dll", "avcodec-63.dll", "THIRD-PARTY-LICENSES-ffmpeg-mpv.txt") {
             if (-not (Test-Path (Join-Path $installDirectory $file))) { throw "the msi does not carry $file" }
           }
           $env:PATH = @("$env:SystemRoot\System32", $installDirectory) -join [IO.Path]::PathSeparator
@@ -597,7 +597,7 @@ jobs:
         run: |
           set -euo pipefail
           bundle=gui/src-tauri/target/release/bundle
-          bundled_libraries="libgrokj2k.so.3 libmpv.so.2 libavcodec.so.62"
+          bundled_libraries="libgrokj2k.so.3 libmpv.so.2 libavcodec.so.63"
           licence=usr/share/doc/dcpwizard/THIRD-PARTY-LICENSES-ffmpeg-mpv.txt
 
           check_binaries() {
@@ -686,7 +686,7 @@ jobs:
           done
           sudo apt-get -o Acquire::Retries=5 install -y "$deb"
           check_binaries /usr/bin/dcpwizard /usr/bin/dcpwizard-gui
-          for library in libmpv.so.2 libavcodec.so.62
+          for library in libmpv.so.2 libavcodec.so.63
           do
             env -u LD_LIBRARY_PATH ldd /usr/bin/dcpwizard-gui | grep -F "$library => /usr/bin/../lib/dcpwizard/$library"
           done
@@ -704,7 +704,7 @@ jobs:
             echo "no .app under gui/src-tauri/target/release/bundle/macos"
             exit 1
           fi
-          for path in Frameworks/libgrokj2k.3.dylib Frameworks/libmpv.2.dylib Frameworks/libavcodec.62.dylib Resources/THIRD-PARTY-LICENSES-ffmpeg-mpv.txt
+          for path in Frameworks/libgrokj2k.3.dylib Frameworks/libmpv.2.dylib Frameworks/libavcodec.63.dylib Resources/THIRD-PARTY-LICENSES-ffmpeg-mpv.txt
           do
             if [ ! -f "$app/Contents/$path" ]
             then
