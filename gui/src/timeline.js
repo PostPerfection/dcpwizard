@@ -279,7 +279,7 @@ export function startTimelinePolling() {
       playheadFrame = Math.min(Math.floor(meta.position * fps), timelineData.totalFrames);
       updatePlayheadPosition();
     } catch {
-      // mpv not running
+      // nothing loaded in the preview
     }
   }, 250);
 }

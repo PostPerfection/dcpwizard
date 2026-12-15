@@ -2208,8 +2208,6 @@ document.getElementById("progress-cancel")?.addEventListener("click", async () =
 // === Preview ===
 const CROP_SIDES = ["left", "right", "top", "bottom"];
 
-// mpv refuses a subtitle track until the clip it goes on has loaded, and the
-// load command only asks for the load, so a duration is the signal it landed.
 const PREVIEW_LOAD_POLL_MILLISECONDS = 100;
 const PREVIEW_LOAD_POLL_ATTEMPTS = 30;
 

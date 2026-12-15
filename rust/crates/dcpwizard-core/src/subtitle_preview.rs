@@ -1,6 +1,6 @@
-//! The subtitle file the embedded preview hands mpv.
+//! The subtitle file the embedded preview hands g2g-player or the grok player.
 //!
-//! libass reads SRT, ASS/SSA and WebVTT and nothing else, so every other format
+//! g2g-player reads SRT, ASS/SSA and WebVTT as they stand, so every other format
 //! the job takes, and the timed text a built DCP packages, is written out as SRT
 //! before the preview can show it. Times stay source-relative for a source file
 //! and composition-relative for a package, which is what the preview plays.
@@ -12,7 +12,7 @@ use postkit::subtitle_formats::load::load_styled_cues;
 
 use crate::subtitle_extract::{Cue, PackagedTrack, extract_track_cues, to_srt};
 
-/// What libass reads as it stands, so the preview opens the file the job
+/// What g2g-player reads as it stands, so the preview opens the file the job
 /// packages rather than a copy of it.
 const PLAYABLE_EXTENSIONS: [&str; 5] = ["srt", "ass", "ssa", "vtt", "webvtt"];
 
@@ -35,7 +35,7 @@ fn preview_path(work_dir: &Path, track: PackagedTrack, extension: &str) -> Resul
     Ok(work_dir.join(name).with_extension(extension))
 }
 
-/// A subtitle file the preview player can render. A file mpv reads is handed
+/// A subtitle file the preview player can render. A file g2g-player reads is handed
 /// over as it stands, a packaged track is written out as SRT and any other
 /// source as ASS, which keeps its styling and placement, under `work_dir`.
 ///
@@ -123,7 +123,7 @@ mod tests {
     }
 
     #[test]
-    fn a_file_mpv_reads_itself_is_handed_over_unchanged() {
+    fn a_file_g2g_player_reads_itself_is_handed_over_unchanged() {
         let dir = tempfile::tempdir().unwrap();
         let srt = dir.path().join("cues.SRT");
         std::fs::write(&srt, "1\n00:00:01,000 --> 00:00:02,000\nhi\n").unwrap();
@@ -188,7 +188,7 @@ mod tests {
     }
 
     #[test]
-    fn a_styled_source_mpv_cannot_read_is_written_as_ass_with_its_styling() {
+    fn a_styled_source_g2g_player_cannot_read_is_written_as_ass_with_its_styling() {
         let dir = tempfile::tempdir().unwrap();
         let spruce = dir.path().join("cues.stl");
         std::fs::write(&spruce, "00:00:01:12 , 00:00:02:00 , ^Ileaning^I\n").unwrap();

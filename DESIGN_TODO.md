@@ -206,8 +206,8 @@ the overlapping-cue hint were built from it. The rest is parked:
 
 ## Keep in sync with imfwizard (deliberately duplicated, no clean shared home)
 
-The shared *logic* lives in postkit (mpv::MpvPlayer, packaging writers, escape_xml,
-parse_srt, pipeline::run_encode) and the shared GUI glue in guikit. What remains
+The shared *logic* lives in postkit (packaging writers, escape_xml, parse_srt,
+pipeline::run_encode) and the shared GUI glue in guikit. What remains
 duplicated is app glue with no clean cross-repo home, left as copies. If you edit
 one side, mirror the other:
 

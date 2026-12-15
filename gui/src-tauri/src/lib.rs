@@ -36,14 +36,8 @@ fn cpl_identities(dcp_dir: String) -> Result<Vec<dcpwizard_core::info::CplIdenti
 }
 
 #[tauri::command]
-fn component_versions(
-    preview_player: tauri::State<'_, guikit::preview::PreviewPlayer>,
-) -> Vec<postkit::component_versions::ComponentVersion> {
-    guikit::component_versions::installed_components(
-        "DCP Wizard",
-        env!("CARGO_PKG_VERSION"),
-        &preview_player,
-    )
+fn component_versions() -> Vec<postkit::component_versions::ComponentVersion> {
+    guikit::component_versions::installed_components("DCP Wizard", env!("CARGO_PKG_VERSION"))
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]

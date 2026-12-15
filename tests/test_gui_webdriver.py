@@ -923,7 +923,7 @@ def test_the_settings_page_lists_the_component_versions(window):
     )
     names = [name for name, _ in rows]
     versions = dict(rows)
-    assert names == ["DCP Wizard", "PostKit", "Grok", "Grok plugin", "FFmpeg", "mpv"]
+    assert names == ["DCP Wizard", "PostKit", "Grok", "Grok plugin", "FFmpeg", "g2g-player"]
     assert versions["DCP Wizard"] == package_version(REPOSITORY_ROOT / "gui/src-tauri/Cargo.toml")
     assert versions["PostKit"] == package_version(REPOSITORY_ROOT / "extern/postkit/Cargo.toml")
     for name, version in rows:
@@ -1774,7 +1774,7 @@ def test_scrubbing_the_preview_moves_the_project_timeline_playhead(window, tmp_p
         lambda: (session.execute(PREVIEW_DURATION) or 0) > 0,
         PREVIEW_TIMEOUT_SECONDS,
     )
-    # mpv plays on load, so the playhead only passes through halfway
+    # the preview plays on load, so the playhead only passes through halfway
     session.execute(PREVIEW_PLAY_PAUSE)
     wait_until(
         "the preview never paused",
@@ -2181,8 +2181,8 @@ OVERLAY_SEQUENCE_IMAGES = FIXTURE_FPS
 OVERLAY_SEQUENCE_OUT = "00:00:01:00"
 RENDERED_STRETCH_START = "00:00:01:00"
 RENDERED_STRETCH_END_SECONDS = 2
-# under the app's cache folder, where guikit keeps the stretches it renders for mpv
-RENDERED_STRETCHES = "cache/com.dcpwizard.desktop/preview-timeline/timeline-stretches-mpv"
+# under the app's cache folder, where guikit keeps the stretches it renders for the preview
+RENDERED_STRETCHES = "cache/com.dcpwizard.desktop/preview-timeline/timeline-stretches-g2g"
 HELD_STILL_SECONDS = 5
 # how far a held still plays before the test calls it playing
 STILL_PLAYED_SECONDS = 1

@@ -18,7 +18,7 @@ Rules-Requires-Root: no
 Package: dcpwizard
 Architecture: any
 Depends: ${shlibs:Depends}, ${misc:Depends}
-Recommends: ffmpeg, mpv
+Recommends: ffmpeg
 Description: Digital Cinema Package (DCP) creator
  DCP Wizard creates valid Digital Cinema Packages from video sources,
  image sequences, and WAV audio, conforming to SMPTE ST 429 (Bv2.1)

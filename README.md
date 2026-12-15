@@ -127,7 +127,7 @@ Free and open-source alternative to easyDCP Creator+.
 ### Export & Playback
 - **Export DCP** to ProRes, H.264, H.265, DNxHR, or image sequence
 - **Frame extraction**, extract individual frames as images (thumbnails/preview)
-- **Frame-accurate preview**: DCP directories, CPLs, picture MXFs and J2K directories decode in process through Grok. The CPU worker pool sustains 2K playback. Stereoscopic J2K plays through Grok too. MP4, ProRes and other sources play through glass2glass's g2g-player, image sequences through libmpv. An encrypted package or picture MXF asks for the KDM and the recipient private key, or the KEYS.json, then plays its decrypted picture and sound. The keys are reused for that path until the app closes
+- **Frame-accurate preview**: DCP directories, CPLs, picture MXFs and J2K directories decode in process through Grok. The CPU worker pool sustains 2K playback. Stereoscopic J2K plays through Grok too. MP4, ProRes, image sequences and other sources play through glass2glass's g2g-player. An encrypted package or picture MXF asks for the KDM and the recipient private key, or the KEYS.json, then plays its decrypted picture and sound. The keys are reused for that path until the app closes
 
 ### Delivery & Automation
 - **Copy to drive** with a free-space precheck and post-copy hash verification (USB/CRU); **format-drive** (ext2/ext3, volume label, mounted-target refusal) and **check-drive** (report fs type + label) for cinema hard-drive delivery
@@ -225,14 +225,12 @@ The dmg is written under `gui/src-tauri/target/release/bundle/dmg`, and its name
 
 ### Install from source
 
-Every build, the CLI included, links the FFmpeg 9.1 LGPL libraries, and the
-desktop app also links libmpv. Both come from a
+Every build, the CLI included, links the FFmpeg 9.1 LGPL libraries from a
 [PostPerfection/ffmpeg-mpv-builds](https://github.com/PostPerfection/ffmpeg-mpv-builds/releases/tag/v2.0.0)
 release, v2.0.0 in CI. Unpack the archive for your platform, here to
 `/path/to/ffmpeg-mpv`. On Linux and macOS put its `lib/pkgconfig` first on
-`PKG_CONFIG_PATH`, on Windows set `FFMPEG_DIR` to it and `MPV_LIB_DIR` to its
-`lib`. On Ubuntu 24.04 install the packages its
-`ubuntu-24.04-runtime-packages.txt` lists. On a machine with a distro FFmpeg
+`PKG_CONFIG_PATH`, on Windows set `FFMPEG_DIR` to it. On Ubuntu 24.04 install
+the packages its `ubuntu-24.04-runtime-packages.txt` lists. On a machine with a distro FFmpeg
 also set `FFMPEG_DIR` to it on Linux and macOS: the crates' build scripts put
 `$FFMPEG_DIR/lib` first on the link path, ahead of `/usr/lib64`.
 
@@ -326,7 +324,6 @@ vcpkg install libxml2 openssl xerces-c --triplet x64-windows
 
 $env:VCPKG_ROOT = "C:\path\to\vcpkg"   # the vcpkg checkout
 $env:FFMPEG_DIR = "C:\path\to\ffmpeg-mpv"
-$env:MPV_LIB_DIR = "C:\path\to\ffmpeg-mpv\lib"
 $env:PATH = "C:\path\to\ffmpeg-mpv\bin;$env:PATH"
 
 cd rust
@@ -338,7 +335,6 @@ cargo build --release
 | Dependency | Purpose | Install |
 |-----------|---------|---------|
 | `ffmpeg` | Video transcoding and import. Needs ffmpeg 8+ with libzimg (`zscale`). | Linux: CI uses [BtbN n8.1 gpl](https://github.com/BtbN/FFmpeg-Builds/releases). macOS: **not Homebrew** — see the macOS install section (martin-riedl 9.0.1 arm64). Windows: BtbN n8.1 win64 gpl. |
-| `mpv` | GUI preview player for image sequences. Every desktop package carries `libmpv`, a source build links it. | Bundled. To build: the ffmpeg-mpv-builds release, see [Install from source](#install-from-source) |
 
 ### Docker
 
@@ -374,7 +370,7 @@ The GUI uses [Tauri 2](https://tauri.app/) (Rust backend + web frontend) with a 
 - Progress in title bar (visible in taskbar during builds)
 - Desktop notifications on build complete/fail
 - Conditional button enabling (Build disabled until ready)
-- Built-in preview player with timeline scrubber (click-to-seek, drag-to-scrub, timecode display). A DCP, a picture MXF, a CPL or a directory of codestreams plays through grok, in process, at 2K real time on the CPU. Image sequences play through mpv and everything else through glass2glass's g2g-player. The strip under the picture carries the QC controls: safe area, aspect mask, centre cross, thirds grid, the crop the build will apply, decode resolution and the subtitle and closed-caption tracks
+- Built-in preview player with timeline scrubber (click-to-seek, drag-to-scrub, timecode display). A DCP, a picture MXF, a CPL or a directory of codestreams plays through grok, in process, at 2K real time on the CPU. Everything else, image sequences included, plays through glass2glass's g2g-player. The strip under the picture carries the QC controls: safe area, aspect mask, centre cross, thirds grid, the crop the build will apply, decode resolution and the subtitle and closed-caption tracks
 - Multi-CPL composition tabs, switch, add, remove compositions
 - SRT → SMPTE subtitle conversion panel
 - Subtitle extraction panel (DCP/asset → SRT or text)
@@ -383,7 +379,7 @@ The GUI uses [Tauri 2](https://tauri.app/) (Rust backend + web frontend) with a 
 - GPU encoding toggle, only useful with the commercial Grok accelerator plugin
 
 ```bash
-# GUI extras: Node (pnpm), libmpv comes from the ffmpeg-mpv-builds release. On macOS: brew install node pnpm
+# GUI extras: Node (pnpm). On macOS: brew install node pnpm
 cd gui
 pnpm install
 ../scripts/setup-tauri-bin.sh          # copies rust/target/release/dcpwizard next to Tauri
@@ -435,7 +431,7 @@ dcpwizard --gpu create \
 
 **GPU preview (GUI).** Settings → *Encode on the GPU (grok accelerator plugin)*. The checkbox is stored as `"gpu": true` in `preferences.json` (`~/Library/Application Support/dcpwizard/` on macOS, `~/.config/dcpwizard/` on Linux). The status bar reads `Settings saved`. If the plugin cannot start, a dialog, the status bar and a line under the checkbox give the reason, for example a rejected licence, and every encode runs on the CPU. The checkbox stays on and the plugin is tried again at the next launch or save. Each job log prints the reason as `Accelerator: requested, inactive: <reason>`. The *Encode threads* field below it is stored as `"encodeThreads"` and sets the encoder threads for the GUI and the CLI, and the same count sizes the accelerator plugin's host threads. An empty field saves 0, which runs one thread per available CPU.
 
-Then **Open DCP** (Ctrl+Shift+O) a DCP directory, picture MXF, or CPL, and play. JPEG 2000 plays in-process through grok (not mpv). A device batch prints on stderr:
+Then **Open DCP** (Ctrl+Shift+O) a DCP directory, picture MXF, or CPL, and play. JPEG 2000 plays in-process through grok. A device batch prints on stderr:
 
 ```
 grok player: device batch open, colour on the device

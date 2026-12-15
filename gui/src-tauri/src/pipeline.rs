@@ -1994,7 +1994,7 @@ fn timeline_clip_picture(
 const PREVIEW_SUBTITLE_DIRECTORY: &str = "preview-subtitles";
 
 /// A subtitle file the preview player can render, converting the job's timed
-/// text to SRT when mpv cannot read it as it stands. `source_path` is a subtitle
+/// text to SRT when g2g-player cannot read it as it stands. `source_path` is a subtitle
 /// file the job packages or a built DCP directory, and `track` picks which
 /// timed-text track of a DCP is read.
 #[tauri::command]
@@ -3613,11 +3613,9 @@ fn run_logged_job(
     let output = &job.output_dir;
 
     log_to(&log_file, "=== DCP Wizard Pipeline ===");
-    for component in guikit::component_versions::installed_components(
-        "DCP Wizard",
-        env!("CARGO_PKG_VERSION"),
-        &app.state::<guikit::preview::PreviewPlayer>(),
-    ) {
+    for component in
+        guikit::component_versions::installed_components("DCP Wizard", env!("CARGO_PKG_VERSION"))
+    {
         log_to(
             &log_file,
             &format!("{}: {}", component.name, component.version),
