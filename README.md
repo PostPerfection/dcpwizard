@@ -127,7 +127,7 @@ Free and open-source alternative to easyDCP Creator+.
 ### Export & Playback
 - **Export DCP** to ProRes, H.264, H.265, DNxHR, or image sequence
 - **Frame extraction**, extract individual frames as images (thumbnails/preview)
-- **Frame-accurate preview**: DCP directories, CPLs, picture MXFs and J2K directories decode in process through Grok. The CPU worker pool sustains 2K playback. MP4, ProRes and other sources use libmpv. Stereoscopic J2K also uses libmpv. An encrypted package or picture MXF asks for the KDM and the recipient private key, or the KEYS.json, then plays its decrypted picture and sound. The keys are reused for that path until the app closes
+- **Frame-accurate preview**: DCP directories, CPLs, picture MXFs and J2K directories decode in process through Grok. The CPU worker pool sustains 2K playback. Stereoscopic J2K plays through Grok too. MP4, ProRes and other sources play through glass2glass's g2g-player, image sequences through libmpv. An encrypted package or picture MXF asks for the KDM and the recipient private key, or the KEYS.json, then plays its decrypted picture and sound. The keys are reused for that path until the app closes
 
 ### Delivery & Automation
 - **Copy to drive** with a free-space precheck and post-copy hash verification (USB/CRU); **format-drive** (ext2/ext3, volume label, mounted-target refusal) and **check-drive** (report fs type + label) for cinema hard-drive delivery
@@ -338,7 +338,7 @@ cargo build --release
 | Dependency | Purpose | Install |
 |-----------|---------|---------|
 | `ffmpeg` | Video transcoding and import. Needs ffmpeg 8+ with libzimg (`zscale`). | Linux: CI uses [BtbN n8.1 gpl](https://github.com/BtbN/FFmpeg-Builds/releases). macOS: **not Homebrew** — see the macOS install section (martin-riedl 9.0.1 arm64). Windows: BtbN n8.1 win64 gpl. |
-| `mpv` | GUI preview player for sources that are not JPEG 2000. Every desktop package carries `libmpv`, a source build links it. | Bundled. To build: the ffmpeg-mpv-builds release, see [Install from source](#install-from-source) |
+| `mpv` | GUI preview player for image sequences. Every desktop package carries `libmpv`, a source build links it. | Bundled. To build: the ffmpeg-mpv-builds release, see [Install from source](#install-from-source) |
 
 ### Docker
 
@@ -374,7 +374,7 @@ The GUI uses [Tauri 2](https://tauri.app/) (Rust backend + web frontend) with a 
 - Progress in title bar (visible in taskbar during builds)
 - Desktop notifications on build complete/fail
 - Conditional button enabling (Build disabled until ready)
-- Built-in preview player with timeline scrubber (click-to-seek, drag-to-scrub, timecode display). A DCP, a picture MXF, a CPL or a directory of codestreams plays through grok, in process, at 2K real time on the CPU. Everything else plays through mpv. The strip under the picture carries the QC controls: safe area, aspect mask, centre cross, thirds grid, the crop the build will apply, decode resolution and the subtitle and closed-caption tracks
+- Built-in preview player with timeline scrubber (click-to-seek, drag-to-scrub, timecode display). A DCP, a picture MXF, a CPL or a directory of codestreams plays through grok, in process, at 2K real time on the CPU. Image sequences play through mpv and everything else through glass2glass's g2g-player. The strip under the picture carries the QC controls: safe area, aspect mask, centre cross, thirds grid, the crop the build will apply, decode resolution and the subtitle and closed-caption tracks
 - Multi-CPL composition tabs, switch, add, remove compositions
 - SRT → SMPTE subtitle conversion panel
 - Subtitle extraction panel (DCP/asset → SRT or text)

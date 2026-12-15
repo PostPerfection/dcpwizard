@@ -65,8 +65,7 @@ user-facing surface is here.
 - 4K playback is not real time. PK grok_player's pool runs one grok thread per
   core and sustains 48 fps at 2048x1080 on 16 cores, and a 4096x2160 frame is
   four times the samples, so 4K wants a GPU decoder rather than more CPU workers.
-  Stereoscopic J2K stays on libmpv, since `GrokPlayer::accepts` refuses it and
-  nothing there pairs the two eyes. The pool reads ahead two frames per worker,
+  The pool reads ahead two frames per worker,
   32 on this machine, a frame count with nothing bounding the bytes those frames
   hold, so the cache costs four times as much on 4K as on 2K. GUI.
 - `report --scan-picture` decodes through ffmpeg's filters, so it is bound by that
