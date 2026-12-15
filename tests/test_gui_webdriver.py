@@ -23,6 +23,7 @@ from tauri_webdriver import (
     save_screenshot,
     visible_windows,
     wait_until,
+    window_name,
     xdotool,
 )
 
@@ -563,13 +564,6 @@ return {
   active: active && { tag: active.tagName, id: active.id },
 };
 """
-
-
-def window_name(window_id):
-    found = subprocess.run(
-        ("xdotool", "getwindowname", window_id), capture_output=True, text=True
-    )
-    return found.stdout.strip()
 
 
 def window_names(window_ids):
@@ -1220,6 +1214,26 @@ def reel_durations(cpl_path):
         played = named(picture, "Duration") or named(picture, "IntrinsicDuration")
         durations.append(int(played[0].text.strip()))
     return durations
+
+
+UNREADABLE_VIDEO = "unreadable.mov"
+NOT_ADDED_TITLE = f"{UNREADABLE_VIDEO} was not added"
+
+
+def test_a_video_whose_length_cannot_be_read_is_not_added(window, tmp_path):
+    session = window.session
+    video = tmp_path / UNREADABLE_VIDEO
+    video.write_bytes(b"not a video")
+
+    choose_in_dialog(window, "#import-video", video)
+    wait_until(
+        "no dialog named the video that was not added",
+        lambda: NOT_ADDED_TITLE in {window_name(window_id) for window_id in visible_windows()},
+        OPEN_TIMEOUT_SECONDS,
+    )
+    assert session.execute(ASSET_ID_NAMED, UNREADABLE_VIDEO) is None
+    assert session.execute(CLIP_TITLES) == []
+    assert status_text(session).startswith(f"Could not read the length of {UNREADABLE_VIDEO}: ")
 
 
 def test_two_clips_with_trims_and_a_reel_start_build_a_two_reel_dcp(window, tmp_path):

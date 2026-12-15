@@ -24,6 +24,7 @@ import {
   TIMELINE_KIND_BY_ASSET_TYPE,
   clipIndexShowing as clipIndexShowingInTimeline,
   clipPreviewSubtitle,
+  clipUnprobed,
   emptyTimeline,
   ffprobeVideoInfo,
   firstSoundAsset,
@@ -598,16 +599,20 @@ function importAssetFromPath(path, type, { noAudioStream = false } = {}) {
         asset.width = probed.width;
         asset.height = probed.height;
         asset.fps = probed.fps;
-      } else if (length?.kind === "counted") {
+      } else if (length.kind === "counted") {
         const raster = await probeSourceRaster(asset);
         asset.meta = raster ? `${raster.width}×${raster.height} ${length.frames} frames` : `${length.frames} frames`;
       }
       if (!project.assets.includes(asset)) return;
-      if (length) takeProbedLength(asset);
+      takeProbedLength(asset);
       if (probed && !probed.hasAudio) takeNoAudioStream(asset);
       if (probed && project.assets.filter(a => a.type === 'video').length === 1) showDetectedValues(probed);
       refreshPackageNamePreview();
       renderAssets();
+    }, (error) => {
+      if (!project.assets.includes(asset)) return;
+      takeAssetOut(asset);
+      tauriMessage(error.message, { title: `${name} was not added`, kind: "error" });
     });
   }
 }
@@ -615,13 +620,19 @@ function importAssetFromPath(path, type, { noAudioStream = false } = {}) {
 // a clip from an older project file holds 0 frames until its source is probed
 async function probeUnprobedClips() {
   const clips = project.compositions.flatMap((composition) => composition.timeline.clips);
-  const pictures = new Set(clips.filter((clip) => clip.frames === 0).map((clip) => clip.picture));
-  for (const assetId of pictures) {
+  const pictures = new Set(clips.filter(clipUnprobed).map((clip) => clip.picture));
+  const probes = await Promise.allSettled([...pictures].map(async (assetId) => {
     const asset = assetById(assetId);
-    if (await probeSourceLength(asset)) takeProbedLength(asset);
+    await probeSourceLength(asset);
+    return asset;
+  }));
+  for (const probe of probes) {
+    if (probe.status === "fulfilled") takeProbedLength(probe.value);
   }
   project.compositions = project.compositions.map(withReelStartingClipsPlaced);
   showActiveTimeline();
+  const failed = probes.find((probe) => probe.status === "rejected");
+  if (failed) throw failed.reason;
 }
 
 // clips placed before their source was probed get its length and rate
@@ -737,14 +748,15 @@ function assetName(assetId) {
   return asset.type === 'audio' ? soundTrackLabel(asset) : asset.name;
 }
 
-// the build's own count: an image file is a still, a folder counts its images, null when it cannot be read
+// the build's own count: an image file is a still, a folder counts its images
 async function probeSourceLength(asset) {
   let length;
   try {
     length = await invoke("picture_source_length", { picture: asset.path });
-  } catch (error) {
-    setStatus(`Could not read the length of ${asset.name}: ${error}`);
-    return null;
+  } catch (cause) {
+    const error = new Error(`Could not read the length of ${asset.name}: ${cause}`);
+    setStatus(error.message);
+    throw error;
   }
   Object.assign(asset, sourceLengthFields(length));
   return length;
@@ -764,13 +776,11 @@ async function probeSourceRaster(asset) {
   return raster;
 }
 
-const UNPROBED_LENGTH = { kind: "counted", frames: 0 };
-
 async function sourceLength(assetId) {
   const asset = assetById(assetId);
   if (asset.still) return { kind: "still" };
   if (asset.frames) return { kind: "counted", frames: asset.frames };
-  return (await probeSourceLength(asset)) ?? UNPROBED_LENGTH;
+  return probeSourceLength(asset);
 }
 
 function storeActiveTimeline(timeline) {
@@ -2066,6 +2076,14 @@ document.getElementById("btn-build")?.addEventListener("click", async () => {
   const anotherBuildInFlight = buildsInFlight.anyBuildInFlight();
 
   if (activeTimeline().clips.length === 0) { tauriMessage("Import a video asset first"); return; }
+  if (activeTimeline().clips.some(clipUnprobed)) {
+    try {
+      await probeUnprobedClips();
+    } catch (error) {
+      tauriMessage(error.message, { title: "Build failed", kind: "error" });
+      return;
+    }
+  }
   const gainProblem = audioMapGainProblem();
   if (gainProblem) { tauriMessage(gainProblem); return; }
 
@@ -2207,9 +2225,6 @@ document.getElementById("progress-cancel")?.addEventListener("click", async () =
 
 // === Preview ===
 const CROP_SIDES = ["left", "right", "top", "bottom"];
-
-const PREVIEW_LOAD_POLL_MILLISECONDS = 100;
-const PREVIEW_LOAD_POLL_ATTEMPTS = 30;
 
 // A preview opened while an earlier one's subtitles are still converting must
 // not be given those tracks.
@@ -2399,8 +2414,8 @@ async function previewSourcePicture(path, clipIndex = clipIndexShowing(path, nul
   previewedClipIndex = clipIndex;
   setPreviewCrop(previewShowsJobPicture ? currentCrop() : null);
   if (!previewShowsJobPicture) return loaded;
-  showPreviewTrack(clipSubtitlePath(clipIndex), "subtitle", generation);
-  showPreviewTrack(document.getElementById("prop-ccap")?.value, "closed-caption", generation);
+  showPreviewTrack(clipSubtitlePath(clipIndex), "subtitle", loaded, generation);
+  showPreviewTrack(document.getElementById("prop-ccap")?.value, "closed-caption", loaded, generation);
   // the load takes the container view's filters off
   if (containerViewToggle.checked && (await loaded) && generation === previewGeneration) refreshPicturePlacement();
   return loaded;
@@ -2477,10 +2492,11 @@ async function previewPackage(dirPath) {
   previewShowsJobPicture = false;
   previewedClipIndex = null;
   previewedPackage = dirPath;
-  forgetContentKeysIfRefused(dirPath, previewDcp(dirPath, contentKeys));
+  const loaded = previewDcp(dirPath, contentKeys);
+  forgetContentKeysIfRefused(dirPath, loaded);
   setPreviewCrop(null);
-  showPreviewTrack(dirPath, "subtitle", generation);
-  showPreviewTrack(dirPath, "closed-caption", generation);
+  showPreviewTrack(dirPath, "subtitle", loaded, generation);
+  showPreviewTrack(dirPath, "closed-caption", loaded, generation);
 }
 
 function currentCrop() {
@@ -2499,7 +2515,7 @@ for (const side of CROP_SIDES) {
   document.getElementById(`prop-crop-${side}`)?.addEventListener("input", refreshPreviewCrop);
 }
 
-async function showPreviewTrack(sourcePath, track, generation) {
+async function showPreviewTrack(sourcePath, track, loaded, generation) {
   if (!sourcePath) return;
   let playable;
   try {
@@ -2514,19 +2530,9 @@ async function showPreviewTrack(sourcePath, track, generation) {
     setStatus(`Preview ${track}: ${e}`);
     return;
   }
-  const loaded = await previewClipLoaded();
-  if (!loaded || generation !== previewGeneration) return;
+  if (!(await loaded) || generation !== previewGeneration) return;
   if (track === "subtitle") setPreviewSubtitleFile(playable);
   else setPreviewCaptionFile(playable);
-}
-
-async function previewClipLoaded() {
-  for (let attempt = 0; attempt < PREVIEW_LOAD_POLL_ATTEMPTS; attempt++) {
-    const duration = await invoke("preview_get_duration").catch(() => 0);
-    if (duration > 0) return true;
-    await new Promise(resolve => setTimeout(resolve, PREVIEW_LOAD_POLL_MILLISECONDS));
-  }
-  return false;
 }
 
 // === Post-build actions ===
@@ -3751,17 +3757,21 @@ function showContextMenu(e, assetId) {
 
 document.addEventListener("click", () => { if (ctxMenu) ctxMenu.hidden = true; });
 
+function takeAssetOut(asset) {
+  project.assets = project.assets.filter(a => a !== asset);
+  if (asset.path && previewShownPath === asset.path) stopPreview();
+  if (selectedPreview?.kind === "source" && selectedPreview.path === asset.path) clearPreviewSelection();
+  for (const composition of project.compositions) composition.timeline = withoutAsset(composition.timeline, asset.id);
+  renderAssets();
+  showActiveTimeline();
+}
+
 async function removeAsset(assetId) {
   const asset = project.assets.find(a => a.id === assetId);
   if (!asset) return;
   if (!(await tauriConfirm(`Remove "${asset.name}" from Assets and every composition that uses it? The source files will stay on disk.`))) return;
   if (!project.assets.includes(asset)) return;
-  project.assets = project.assets.filter(a => a.id !== assetId);
-  if (asset.path && previewShownPath === asset.path) stopPreview();
-  if (selectedPreview?.kind === "source" && selectedPreview.path === asset.path) clearPreviewSelection();
-  for (const composition of project.compositions) composition.timeline = withoutAsset(composition.timeline, assetId);
-  renderAssets();
-  showActiveTimeline();
+  takeAssetOut(asset);
   setStatus(`Removed "${asset.name}" from the project`);
 }
 
