@@ -32,6 +32,7 @@
 - **A picture dropped on empty timeline track snaps**: it snaps to a clip edge or the playhead the way a dragged clip does.
 
 ### Fixed
+- **The Windows preview shows the video, the right way up**: it was hidden behind the app's window, and upside down once it showed.
 - **`subtitle-convert` keeps each cue's position**: the command always placed every cue at `--vposition`, 8 by default, and the GUI conversion panel passed 8, so a position from an ASS, PAC, STL or WebVTT file was lost. `--vposition` is now optional and forces one position only when given, and the panel field is empty by default.
 - **Styled cues land on their frame in a DCP split into reels**: a cue from an ASS, PAC, FCPXML or MKS file started and ended a frame early whenever its frame time was not a whole millisecond, because the reel rebase rounded the milliseconds down. It rounds up now, so the DCST writer lands on the same frame.
 - **The timeline follows the project's DCP**: while the preview plays the DCP beside the project, the reels view ruler and the timeline playhead follow it, and a click on either ruler seeks it.
