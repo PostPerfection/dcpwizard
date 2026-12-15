@@ -4,7 +4,7 @@
 # Watch:    docker run -v /path/to/incoming:/in -v /path/to/out:/out dcpwizard watch /in --output /out
 
 ARG GROK_REF=v21.2.0
-ARG FFMPEG_MPV_RELEASE=v2.0.0
+ARG FFMPEG_MPV_RELEASE=v3.0.0
 ARG FFMPEG_URL=https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n8.1-latest-linux64-gpl-8.1.tar.xz
 
 FROM ubuntu:24.04 AS grok

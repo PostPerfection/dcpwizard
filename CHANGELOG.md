@@ -72,6 +72,7 @@
 
 ### Changed
 - **Image sequences play through g2g-player, and the app no longer loads libmpv**: the preview plays image sequences and the direct DPX timeline through glass2glass's g2g-player, as it already played MP4 and ProRes. The Settings component list and the job log show g2g-player and its version where mpv was. The deb no longer recommends the mpv program.
+- **The packages no longer carry libmpv**: they bundle the FFmpeg libraries of ffmpeg-mpv-builds v3.0.0, which has no mpv, libplacebo, LuaJIT or libdisplay-info. The deb and rpm no longer require libass, PipeWire, PulseAudio, Little CMS or the Wayland client libraries, and list ALSA themselves.
 - **FFmpeg 9.1**: builds link and packages carry FFmpeg release/9.1 with the deckard-ffmpeg library patches from the ffmpeg-mpv-builds v2.0.0 release, in place of FFmpeg 8.1.3 from v1.0.0. The patches add AVX2 swscale and ProRes kernels and faster mov and matroska index loading.
 - **Open DCP shows the Reels view**: the opened DCP's reels and the ruler that follows its playback are in front, where the Project view stayed before.
 - **Preview plays the DCP beside the project**: with no asset or package picked, Preview plays the DCP named like the project file beside it, also one built outside the app, so it no longer needs Open DCP. The Preview tooltip names what a press plays, such as `Preview the DCP Film` or `Preview clip.mov`.

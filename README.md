@@ -166,7 +166,7 @@ Download from the [GitHub Releases](https://github.com/PostPerfection/dcpwizard/
 
 The CLI links the Grok JPEG 2000 library (libgrokj2k) and FFmpeg dynamically, and each archive carries them, in `lib/` beside the binary or beside the exe in the Windows zip. Unpack the archive and run the binary from where it sits, `LD_LIBRARY_PATH` does not have to be set. On Linux the bundled FFmpeg loads libdav1d, libva, libdrm and libzimg from the system, on Ubuntu 24.04 `sudo apt install libdav1d7 libva2 libva-drm2 libdrm2 libzimg2`. The macOS archive vendors its non-system libraries under `lib/` and runs without Homebrew, and the Windows zip carries libcrypto and the VC++ runtime.
 
-The desktop packages carry libgrokj2k, FFmpeg and libmpv themselves, in `/usr/lib/dcpwizard`. The package manager pulls in the rest: the ffmpeg program for sound, stills and probes, xmlsec1 and xmllint for verification, curl for certificate fetching, and the system libraries the bundled ones load.
+The desktop packages carry libgrokj2k and FFmpeg themselves, in `/usr/lib/dcpwizard`. The package manager pulls in the rest: the ffmpeg program for sound, stills and probes, xmlsec1 and xmllint for verification, curl for certificate fetching, and the system libraries the bundled ones load.
 
 ```bash
 sudo apt install ./DCP.Wizard_*_amd64.deb    # Debian, Ubuntu
@@ -175,9 +175,9 @@ sudo dnf install ./DCP.Wizard-*.x86_64.rpm   # Fedora
 
 On Fedora, enable [RPM Fusion](https://rpmfusion.org/Configuration) first: ffmpeg comes from there. Nothing else has to be installed by hand.
 
-The `.AppImage` carries libmpv as well, and runs ffmpeg, xmlsec1 and xmllint from the PATH. The `.dmg` and the Windows installers carry FFmpeg and libmpv too.
+The `.AppImage` runs ffmpeg, xmlsec1 and xmllint from the PATH. The `.dmg` and the Windows installers carry FFmpeg too.
 
-The bundled FFmpeg 9.1 and libmpv are the LGPL builds of the [ffmpeg-mpv-builds v2.0.0](https://github.com/PostPerfection/ffmpeg-mpv-builds/releases/tag/v2.0.0) release, whose `ffmpeg-mpv-sources.tar` holds their sources, and every package carries their licences as `THIRD-PARTY-LICENSES-ffmpeg-mpv.txt`.
+The bundled FFmpeg 9.1 is the LGPL build of the [ffmpeg-mpv-builds v3.0.0](https://github.com/PostPerfection/ffmpeg-mpv-builds/releases/tag/v3.0.0) release, whose `ffmpeg-mpv-sources.tar` has its source, and every package carries its licences as `THIRD-PARTY-LICENSES-ffmpeg-mpv.txt`.
 
 ### GPU builds
 
@@ -226,8 +226,8 @@ The dmg is written under `gui/src-tauri/target/release/bundle/dmg`, and its name
 ### Install from source
 
 Every build, the CLI included, links the FFmpeg 9.1 LGPL libraries from a
-[PostPerfection/ffmpeg-mpv-builds](https://github.com/PostPerfection/ffmpeg-mpv-builds/releases/tag/v2.0.0)
-release, v2.0.0 in CI. Unpack the archive for your platform, here to
+[PostPerfection/ffmpeg-mpv-builds](https://github.com/PostPerfection/ffmpeg-mpv-builds/releases/tag/v3.0.0)
+release, v3.0.0 in CI. Unpack the archive for your platform, here to
 `/path/to/ffmpeg-mpv`. On Linux and macOS put its `lib/pkgconfig` first on
 `PKG_CONFIG_PATH`, on Windows set `FFMPEG_DIR` to it. On Ubuntu 24.04 install
 the packages its `ubuntu-24.04-runtime-packages.txt` lists. On a machine with a distro FFmpeg
