@@ -10,6 +10,7 @@
 use postkit::colour::HdrSource;
 use postkit::dolby_vision::DolbyVisionSummary;
 use postkit::encode::SourceColour;
+use postkit::probe::{ffprobe_json, ffprobe_text};
 use std::path::Path;
 
 /// ST 2084 (PQ) TransferCharacteristic UL (DCI HDR Addendum s7; asdcplib
@@ -196,41 +197,20 @@ fn dolby_vision_rpu_present(video: &Path) -> bool {
 }
 
 fn colour_tags(video: &Path) -> Result<(String, String), String> {
-    let output = std::process::Command::new("ffprobe")
-        .args([
-            "-v",
-            "error",
+    let probed = ffprobe_json(
+        video,
+        &[
             "-select_streams",
             "v:0",
             "-show_entries",
             "stream=color_transfer,color_primaries",
-            "-of",
-            "default=noprint_wrappers=1",
-        ])
-        .arg(video)
-        .output()
-        .map_err(|e| format!("failed to run ffprobe: {e}"))?;
-    if !output.status.success() {
-        return Err(format!(
-            "ffprobe could not read the colour tags of {}: {}",
-            video.display(),
-            String::from_utf8_lossy(&output.stderr).trim()
-        ));
-    }
-    let mut transfer = String::from("unknown");
-    let mut primaries = String::from("unknown");
-    for line in String::from_utf8_lossy(&output.stdout).lines() {
-        let Some((key, value)) = line.split_once('=') else {
-            continue;
-        };
-        let field = match key.trim() {
-            "color_transfer" => &mut transfer,
-            "color_primaries" => &mut primaries,
-            _ => continue,
-        };
-        *field = value.trim().to_lowercase();
-    }
-    Ok((transfer, primaries))
+        ],
+    )?;
+    let tag = |field| {
+        ffprobe_text(&probed["streams"][0], field)
+            .map_or_else(|| String::from("unknown"), |value| value.to_lowercase())
+    };
+    Ok((tag("color_transfer"), tag("color_primaries")))
 }
 
 fn resolve_peak_nits(

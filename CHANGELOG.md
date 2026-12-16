@@ -32,6 +32,7 @@
 - **A picture dropped on empty timeline track snaps**: it snaps to a clip edge or the playhead the way a dragged clip does.
 
 ### Fixed
+- **Transport streams and `.mov` files with a timecode track are accepted**: `create` refused a `.ts`, and with ffprobe 9 a `.mov` with a timecode track, saying ffmpeg has no decoder for its codec, because ffprobe listed the picture twice. One mono track of such a file was also read as two.
 - **A video whose length cannot be read is not added**: the app takes it out of the project and shows the reason in a dialog, such as ffprobe missing from the PATH. It used to stay as a clip of 0 frames, and the build failed with `the out point 0 is at or before the in point 0`. Build measures such clips from an older project file again, and shows the reason if that fails.
 - **The Windows preview shows the video, the right way up**: it was hidden behind the app's window, and upside down once it showed.
 - **`subtitle-convert` keeps each cue's position**: the command always placed every cue at `--vposition`, 8 by default, and the GUI conversion panel passed 8, so a position from an ASS, PAC, STL or WebVTT file was lost. `--vposition` is now optional and forces one position only when given, and the panel field is empty by default.

@@ -17,7 +17,7 @@ struct SourceContainer {
     probed_codec: &'static str,
 }
 
-const SOURCE_CONTAINERS: [SourceContainer; 5] = [
+const SOURCE_CONTAINERS: [SourceContainer; 6] = [
     SourceContainer {
         file_name: "prores.mov",
         encoder_args: &[
@@ -63,6 +63,11 @@ const SOURCE_CONTAINERS: [SourceContainer; 5] = [
         file_name: "source.avi",
         encoder_args: &["-c:v", "mpeg4"],
         probed_codec: "mpeg4",
+    },
+    SourceContainer {
+        file_name: "source.ts",
+        encoder_args: &["-c:v", "libx264", "-pix_fmt", "yuv420p"],
+        probed_codec: "h264",
     },
 ];
 

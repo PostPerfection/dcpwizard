@@ -40,32 +40,17 @@ pub fn ffmpeg_has_decoder(name: &str) -> bool {
 
 /// The source's primary video codec name via ffprobe (e.g. "apv", "h264").
 pub fn source_video_codec(path: &Path) -> Result<String, String> {
-    let output = std::process::Command::new("ffprobe")
-        .args([
-            "-v",
-            "error",
+    let probed = ffprobe_json(
+        path,
+        &[
             "-select_streams",
             "v:0",
             "-show_entries",
             "stream=codec_name",
-            "-of",
-            "default=noprint_wrappers=1:nokey=1",
-        ])
-        .arg(path)
-        .output()
-        .map_err(|e| format!("failed to run ffprobe: {e}"))?;
-    if !output.status.success() {
-        return Err(format!(
-            "ffprobe could not inspect {}: {}",
-            path.display(),
-            String::from_utf8_lossy(&output.stderr).trim()
-        ));
-    }
-    let codec = String::from_utf8_lossy(&output.stdout).trim().to_string();
-    if codec.is_empty() {
-        return Err(format!("no video stream found in {}", path.display()));
-    }
-    Ok(codec)
+        ],
+    )?;
+    ffprobe_text(&probed["streams"][0], "codec_name")
+        .ok_or_else(|| format!("no video stream found in {}", path.display()))
 }
 
 /// Fail loud unless the local ffmpeg can decode the source's video codec. Admits
