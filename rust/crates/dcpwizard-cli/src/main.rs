@@ -3071,8 +3071,7 @@ fn still_picture(
     let resolved = dcpwizard_core::source_picture::resolve_picture(
         picture_options,
         image,
-        info.width,
-        info.height,
+        info.raster(),
         geometry,
         false,
     )?;
@@ -5336,8 +5335,10 @@ fn run() {
                 let resolved_picture = match dcpwizard_core::source_picture::resolve_picture(
                     &picture_options,
                     &encode_video_path,
-                    width,
-                    height,
+                    video_info.as_ref().map_or(
+                        postkit::picture_processing::SourceRaster::square(width, height),
+                        |info| info.raster(),
+                    ),
                     &encode_geometry(twok, fourk, (container_width, container_height)),
                     false,
                 ) {

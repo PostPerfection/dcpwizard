@@ -288,8 +288,7 @@ fn encode_item_picture(
     let resolved = crate::source_picture::resolve_picture(
         &crate::source_picture::SourcePictureOptions::default(),
         &item.media,
-        item.item.width,
-        item.item.height,
+        postkit::encode::source_raster(&item.media)?,
         &geometry,
         false,
     )?;

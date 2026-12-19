@@ -95,6 +95,7 @@ pub struct IsdcfNameRequest {
     pub naming: NamingMetadata,
     pub source_width: Option<u32>,
     pub source_height: Option<u32>,
+    pub source_pixel_aspect: Option<String>,
     pub source_fps: Option<String>,
     pub crop_left: Option<u32>,
     pub crop_right: Option<u32>,
@@ -146,8 +147,14 @@ fn request_picture_raster(request: &IsdcfNameRequest) -> Result<Option<(u32, u32
     let resolved = dcpwizard_core::source_picture::resolve_picture(
         &options,
         Path::new("source"),
-        width,
-        height,
+        postkit::picture_processing::SourceRaster {
+            width,
+            height,
+            pixel_aspect: request.source_pixel_aspect.as_deref().map_or(
+                postkit::picture_processing::PixelAspect::SQUARE,
+                postkit::probe::parse_pixel_aspect,
+            ),
+        },
         &dcpwizard_core::source_picture::EncodeGeometry::default(),
         false,
     )?;
@@ -1819,8 +1826,7 @@ pub async fn detect_source_crop(
             ..dcpwizard_core::source_picture::SourcePictureOptions::default()
         },
         &source,
-        info.width,
-        info.height,
+        info.raster(),
         &geometry_for_resolution(resolution.as_deref().unwrap_or(DEFAULT_RESOLUTION)),
         dcpwizard_core::source_picture::is_image_sequence_directory(&source),
     )?;
@@ -2752,7 +2758,7 @@ fn resolve_job_picture(
     // codestreams are wrapped as they are
     if dcpwizard_core::preflight::is_precompressed(postkit::encode::detect_input_type(source)) {
         let processing = postkit::picture_processing::PictureProcessing::default();
-        let plan = processing.plan(info.width, info.height)?;
+        let plan = processing.plan(info.raster())?;
         return Ok(dcpwizard_core::source_picture::ResolvedPicture {
             encode_width: plan.output_width,
             encode_height: plan.output_height,
@@ -2763,8 +2769,7 @@ fn resolve_job_picture(
     dcpwizard_core::source_picture::resolve_picture(
         &job.picture,
         source,
-        info.width,
-        info.height,
+        info.raster(),
         &job_geometry(job),
         dcpwizard_core::source_picture::is_image_sequence_directory(source),
     )
@@ -4449,6 +4454,7 @@ mod tests {
             color_transfer: "bt709".into(),
             color_primaries: "bt709".into(),
             bit_rate: None,
+            pixel_aspect: postkit::picture_processing::PixelAspect::SQUARE,
         }
     }
 

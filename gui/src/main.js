@@ -598,6 +598,7 @@ function importAssetFromPath(path, type, { noAudioStream = false } = {}) {
         asset.meta = probed.fps ? `${probed.width}×${probed.height} ${probed.fps}` : `${probed.width}×${probed.height}`;
         asset.width = probed.width;
         asset.height = probed.height;
+        asset.pixelAspect = probed.pixelAspect;
         asset.fps = probed.fps;
       } else if (length.kind === "counted") {
         const raster = await probeSourceRaster(asset);
@@ -1873,6 +1874,7 @@ function isdcfNameRequest() {
     naming: namingMetadata(),
     sourceWidth: firstPicture?.width || null,
     sourceHeight: firstPicture?.height || null,
+    sourcePixelAspect: firstPicture?.pixelAspect || null,
     sourceFps: firstPicture?.fps || null,
     cropLeft: parseInt(document.getElementById("prop-crop-left")?.value) || 0,
     cropRight: parseInt(document.getElementById("prop-crop-right")?.value) || 0,

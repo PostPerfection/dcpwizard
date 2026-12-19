@@ -25,6 +25,7 @@ pub fn probe_video(path: &Path) -> Option<VideoInfo> {
         color_transfer: untagged.color_transfer,
         color_primaries: untagged.color_primaries,
         bit_rate: None,
+        pixel_aspect: postkit::picture_processing::PixelAspect::SQUARE,
     })
 }
 

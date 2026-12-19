@@ -64,12 +64,10 @@ fn container_fit(
     sequence: &Path,
     container: (u32, u32),
 ) -> Result<postkit::picture_processing::PictureProcessing, String> {
-    let (width, height) = postkit::encode::source_raster(sequence)?;
     let resolved = crate::source_picture::resolve_picture(
         &crate::source_picture::SourcePictureOptions::default(),
         sequence,
-        width,
-        height,
+        postkit::encode::source_raster(sequence)?,
         &crate::source_picture::EncodeGeometry {
             forced_raster: Some(container),
             container: Some(container),
@@ -85,6 +83,7 @@ pub fn first_image_raster(sequence: &Path) -> Option<(u32, u32)> {
         .is_dir()
         .then(|| postkit::encode::source_raster(sequence).ok())
         .flatten()
+        .map(|raster| (raster.width, raster.height))
 }
 
 /// Compression ratio used when no target bandwidth is given: 10:1 is the

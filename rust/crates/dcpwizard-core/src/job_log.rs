@@ -306,6 +306,7 @@ mod tests {
             color_transfer: "bt709".to_string(),
             color_primaries: "bt709".to_string(),
             bit_rate: Some(707_000_000),
+            pixel_aspect: postkit::picture_processing::PixelAspect::SQUARE,
         }
     }
 
@@ -322,6 +323,7 @@ mod tests {
     fn a_source_with_no_bit_rate_says_unknown() {
         let source = postkit::probe::VideoInfo {
             bit_rate: None,
+            pixel_aspect: postkit::picture_processing::PixelAspect::SQUARE,
             ..probed_source()
         };
         assert!(

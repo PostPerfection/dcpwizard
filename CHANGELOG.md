@@ -34,6 +34,7 @@
 - **A picture dropped on empty timeline track snaps**: it snaps to a clip edge or the playhead the way a dragged clip does.
 
 ### Fixed
+- **Sources with non-square pixels keep their shape**: a 720x576 16:9 PAL or a 1440x1080 HDV source was fitted by its stored raster, so it came out squeezed, and an anamorphic Scope source was put in Flat. The fit, Fill crop and the container picked when none is named now use the shape the source is shown at, in `create`, the GUI's build, Auto-crop and the package name preview.
 - **Transport streams and `.mov` files with a timecode track are accepted**: `create` refused a `.ts`, and with ffprobe 9 a `.mov` with a timecode track, saying ffmpeg has no decoder for its codec, because ffprobe listed the picture twice. One mono track of such a file was also read as two.
 - **A video whose length cannot be read is not added**: the app takes it out of the project and shows the reason in a dialog, such as ffprobe missing from the PATH. It used to stay as a clip of 0 frames, and the build failed with `the out point 0 is at or before the in point 0`. Build measures such clips from an older project file again, and shows the reason if that fails.
 - **The Windows preview shows the video, the right way up**: it was hidden behind the app's window, and upside down once it showed.

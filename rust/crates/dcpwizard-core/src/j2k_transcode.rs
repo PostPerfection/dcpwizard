@@ -681,8 +681,7 @@ fn container_fit(
     let resolved = crate::source_picture::resolve_picture(
         &options,
         src_mxf,
-        stored_width,
-        stored_height,
+        postkit::picture_processing::SourceRaster::square(stored_width, stored_height),
         &geometry,
         false,
     )?;

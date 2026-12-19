@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
 use postkit::encode::InputType;
-use postkit::picture_processing::{Fit, PictureProcessing, Placement};
+use postkit::picture_processing::{Fit, PictureProcessing, Placement, SourceRaster};
 use postkit::pipeline::{EncodeRunOptions, PipelineProgress};
 use postkit::timeline::{Clip, Timeline};
 
@@ -138,15 +138,15 @@ impl CompositionPicture {
             return resolve_clip(clip, &self.options, &self.geometry);
         }
         let size = clip_source_size(&clip.picture)?;
-        if size != self.raster {
+        if (size.width, size.height) != self.raster {
             return Err(format!(
                 "its codestreams are {}x{} and the timeline's raster is {}x{}: compressed picture \
                  cannot be fitted",
-                size.0, size.1, self.raster.0, self.raster.1
+                size.width, size.height, self.raster.0, self.raster.1
             ));
         }
         let processing = PictureProcessing::default();
-        let plan = processing.plan(size.0, size.1)?;
+        let plan = processing.plan(size)?;
         Ok(ResolvedPicture {
             encode_width: plan.output_width,
             encode_height: plan.output_height,
@@ -163,7 +163,8 @@ fn clip_raster(
 ) -> Result<(u32, u32), String> {
     let input_type = postkit::encode::detect_input_type(&clip.picture);
     if crate::preflight::is_precompressed(input_type) {
-        return clip_source_size(&clip.picture);
+        let size = clip_source_size(&clip.picture)?;
+        return Ok((size.width, size.height));
     }
     let resolved = resolve_clip(clip, options, geometry)?;
     Ok((resolved.encode_width, resolved.encode_height))
@@ -174,24 +175,23 @@ fn resolve_clip(
     options: &SourcePictureOptions,
     geometry: &EncodeGeometry,
 ) -> Result<ResolvedPicture, String> {
-    let (width, height) = clip_source_size(&clip.picture)?;
     crate::source_picture::resolve_picture(
         options,
         &clip.picture,
-        width,
-        height,
+        clip_source_size(&clip.picture)?,
         geometry,
         crate::source_picture::is_image_sequence_directory(&clip.picture),
     )
 }
 
-fn clip_source_size(picture: &Path) -> Result<(u32, u32), String> {
+fn clip_source_size(picture: &Path) -> Result<SourceRaster, String> {
     if postkit::encode::detect_input_type(picture) == InputType::J2kSequence {
         let frame = crate::reel::collect_frames(picture)
             .into_iter()
             .next()
             .ok_or_else(|| format!("cannot read the size of {}", picture.display()))?;
-        return crate::pad::read_j2k_dimensions(&frame);
+        let (width, height) = crate::pad::read_j2k_dimensions(&frame)?;
+        return Ok(SourceRaster::square(width, height));
     }
     postkit::encode::source_raster(picture)
 }

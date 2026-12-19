@@ -8,6 +8,7 @@ use std::sync::atomic::AtomicBool;
 
 use dcpwizard_core::dcp::{DcpConfig, create_dcp};
 use dcpwizard_core::source_picture::{EncodeGeometry, SourcePictureOptions, resolve_picture};
+use postkit::picture_processing::SourceRaster;
 
 const SOURCE_WIDTH: u32 = 1920;
 const SOURCE_HEIGHT: u32 = 1080;
@@ -138,8 +139,7 @@ fn a_letterboxed_source_fills_the_scope_container_as_the_coded_raster() {
             ..SourcePictureOptions::default()
         },
         &clip,
-        SOURCE_WIDTH,
-        SOURCE_HEIGHT,
+        SourceRaster::square(SOURCE_WIDTH, SOURCE_HEIGHT),
         &EncodeGeometry {
             forced_raster: Some(TWO_K_SCOPE),
             container: Some(TWO_K_SCOPE),

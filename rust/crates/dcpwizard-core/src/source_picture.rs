@@ -12,7 +12,7 @@ use std::path::Path;
 
 use postkit::picture_processing::{
     Crop, DEFAULT_AUTO_CROP_THRESHOLD, Fit, PicturePlan, PictureProcessing, Placement, Rotation,
-    detect_crop, fill_crop, require_one_crop_decider,
+    SourceRaster, detect_crop, fill_crop, require_one_crop_decider,
 };
 
 /// What the caller asked for. Crops are source pixels, taken before any
@@ -88,12 +88,12 @@ pub struct ResolvedPicture {
 const TWO_K_CONTAINERS: [(u32, u32); 3] = [(2048, 858), (1998, 1080), (2048, 1080)];
 const FOUR_K_CONTAINERS: [(u32, u32); 3] = [(4096, 1716), (3996, 2160), (4096, 2160)];
 
-pub fn nearest_named_container(width: u32, height: u32) -> (u32, u32) {
-    let [scope, flat, full] = match crate::Resolution::for_raster(width, height) {
+pub fn nearest_named_container(raster: SourceRaster) -> (u32, u32) {
+    let [scope, flat, full] = match crate::Resolution::for_raster(raster.width, raster.height) {
         crate::Resolution::TwoK => TWO_K_CONTAINERS,
         crate::Resolution::FourK => FOUR_K_CONTAINERS,
     };
-    let aspect = f64::from(width) / f64::from(height);
+    let aspect = f64::from(raster.displayed_width()) / f64::from(raster.height);
     let distance = |(container_width, container_height): (u32, u32)| {
         (f64::from(container_width) / f64::from(container_height) - aspect).abs()
     };
@@ -104,21 +104,6 @@ pub fn nearest_named_container(width: u32, height: u32) -> (u32, u32) {
             nearest
         }
     })
-}
-
-fn cropped_raster(
-    crop: Crop,
-    rotation: Rotation,
-    source_width: u32,
-    source_height: u32,
-) -> Result<(u32, u32), String> {
-    let plan = PictureProcessing {
-        crop,
-        rotation,
-        ..PictureProcessing::default()
-    }
-    .plan(source_width, source_height)?;
-    Ok((plan.output_width, plan.output_height))
 }
 
 pub fn check_scale_percent(scale_percent: f64) -> Result<(), String> {
@@ -146,8 +131,7 @@ pub fn is_image_sequence_directory(picture: &Path) -> bool {
 pub fn resolve_picture(
     options: &SourcePictureOptions,
     source: &Path,
-    source_width: u32,
-    source_height: u32,
+    raster: SourceRaster,
     geometry: &EncodeGeometry,
     is_image_sequence: bool,
 ) -> Result<ResolvedPicture, String> {
@@ -165,21 +149,22 @@ pub fn resolve_picture(
                 source,
                 options.auto_crop_threshold,
                 is_image_sequence,
-                source_width,
-                source_height,
+                raster.width,
+                raster.height,
             )
         })
         .transpose()?;
     let (geometry, fit_box) = match geometry.container.or(geometry.forced_raster) {
         Some(fit_box) => (*geometry, fit_box),
         None => {
-            let (width, height) = cropped_raster(
-                detected.unwrap_or(options.crop),
-                options.rotation,
-                source_width,
-                source_height,
-            )?;
-            let container = nearest_named_container(width, height);
+            let cropped = PictureProcessing {
+                crop: detected.unwrap_or(options.crop),
+                rotation: options.rotation,
+                ..PictureProcessing::default()
+            }
+            .plan(raster)?
+            .rotated;
+            let container = nearest_named_container(cropped);
             let geometry = EncodeGeometry {
                 forced_raster: Some(container),
                 container: Some(container),
@@ -189,7 +174,7 @@ pub fn resolve_picture(
     };
     let crop = match (detected, options.fill_crop) {
         (Some(detected), _) => detected,
-        (None, true) => fill_crop(source_width, source_height, fit_box, options.rotation),
+        (None, true) => fill_crop(raster, fit_box, options.rotation),
         (None, false) => options.crop,
     };
 
@@ -219,7 +204,7 @@ pub fn resolve_picture(
         flip_vertical: options.flip_vertical,
         fit,
     };
-    let plan = processing.plan(source_width, source_height)?;
+    let plan = processing.plan(raster)?;
     Ok(ResolvedPicture {
         encode_width: plan.output_width,
         encode_height: plan.output_height,
@@ -258,8 +243,7 @@ mod tests {
         resolve_picture(
             options,
             Path::new("/source/never-read.mov"),
-            HD_WIDTH,
-            HD_HEIGHT,
+            SourceRaster::square(HD_WIDTH, HD_HEIGHT),
             geometry,
             false,
         )
@@ -284,14 +268,63 @@ mod tests {
 
     #[test]
     fn the_nearest_named_container_keeps_the_family_and_takes_the_closest_aspect() {
-        assert_eq!(nearest_named_container(4096, 1716), (4096, 1716));
-        assert_eq!(nearest_named_container(4096, 2160), (4096, 2160));
-        assert_eq!(nearest_named_container(3840, 2160), (3996, 2160));
-        assert_eq!(nearest_named_container(2560, 1080), (4096, 1716));
-        assert_eq!(nearest_named_container(2048, 1080), (2048, 1080));
-        assert_eq!(nearest_named_container(1920, 1080), TWO_K_FLAT);
-        assert_eq!(nearest_named_container(1920, 800), TWO_K_SCOPE);
-        assert_eq!(nearest_named_container(1280, 720), TWO_K_FLAT);
+        assert_eq!(
+            nearest_named_container(SourceRaster::square(4096, 1716)),
+            (4096, 1716)
+        );
+        assert_eq!(
+            nearest_named_container(SourceRaster::square(4096, 2160)),
+            (4096, 2160)
+        );
+        assert_eq!(
+            nearest_named_container(SourceRaster::square(3840, 2160)),
+            (3996, 2160)
+        );
+        assert_eq!(
+            nearest_named_container(SourceRaster::square(2560, 1080)),
+            (4096, 1716)
+        );
+        assert_eq!(
+            nearest_named_container(SourceRaster::square(2048, 1080)),
+            (2048, 1080)
+        );
+        assert_eq!(
+            nearest_named_container(SourceRaster::square(1920, 1080)),
+            TWO_K_FLAT
+        );
+        assert_eq!(
+            nearest_named_container(SourceRaster::square(1920, 800)),
+            TWO_K_SCOPE
+        );
+        assert_eq!(
+            nearest_named_container(SourceRaster::square(1280, 720)),
+            TWO_K_FLAT
+        );
+    }
+
+    #[test]
+    fn an_anamorphic_scope_source_takes_the_2k_scope_container() {
+        let anamorphic_scope = SourceRaster {
+            width: 1920,
+            height: 1080,
+            pixel_aspect: postkit::picture_processing::PixelAspect {
+                width: 4,
+                height: 3,
+            },
+        };
+        let resolved = resolve_picture(
+            &SourcePictureOptions::default(),
+            Path::new("/source/never-read.mov"),
+            anamorphic_scope,
+            &EncodeGeometry::default(),
+            false,
+        )
+        .unwrap();
+        assert_eq!((resolved.encode_width, resolved.encode_height), TWO_K_SCOPE);
+        assert_eq!(
+            (resolved.plan.scaled_width, resolved.plan.scaled_height),
+            (2032, 858)
+        );
     }
 
     #[test]
@@ -300,8 +333,7 @@ mod tests {
         let resolved = resolve_picture(
             &SourcePictureOptions::default(),
             Path::new("/source/flat.mov"),
-            1998,
-            1080,
+            SourceRaster::square(1998, 1080),
             &EncodeGeometry {
                 forced_raster: Some(TWO_K_RASTER),
                 container: None,
@@ -363,8 +395,7 @@ mod tests {
         let resolved = resolve_picture(
             &SourcePictureOptions::default(),
             Path::new("/source/near-scope.mov"),
-            2048,
-            872,
+            SourceRaster::square(2048, 872),
             &geometry,
             false,
         )
@@ -385,8 +416,7 @@ mod tests {
                 ..SourcePictureOptions::default()
             },
             Path::new("/source/near-scope.mov"),
-            2048,
-            872,
+            SourceRaster::square(2048, 872),
             &EncodeGeometry {
                 forced_raster: Some(TWO_K_SCOPE),
                 container: Some(TWO_K_SCOPE),
@@ -431,7 +461,7 @@ mod tests {
         assert_eq!(upright.processing.crop.bottom, 0);
         assert!(upright.processing.crop.left > 0);
         assert_eq!(
-            (upright.plan.rotated_width, upright.plan.rotated_height),
+            (upright.plan.rotated.width, upright.plan.rotated.height),
             (1080, 452)
         );
     }

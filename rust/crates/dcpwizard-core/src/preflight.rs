@@ -862,8 +862,7 @@ pub fn plan_picture(plan: &CreatePlan) -> Result<Option<PlannedPicture>, String>
     let resolved = crate::source_picture::resolve_picture(
         &plan.picture_options,
         &plan.picture,
-        info.width,
-        info.height,
+        info.raster(),
         &plan.geometry,
         crate::source_picture::is_image_sequence_directory(&plan.picture),
     )?;
@@ -1000,6 +999,7 @@ mod tests {
                 color_transfer: "bt709".to_string(),
                 color_primaries: "bt709".to_string(),
                 bit_rate: None,
+                pixel_aspect: postkit::picture_processing::PixelAspect::SQUARE,
             }),
             fps: 60,
             ..Default::default()
