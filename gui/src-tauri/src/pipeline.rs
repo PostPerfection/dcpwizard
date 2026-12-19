@@ -84,6 +84,8 @@ pub struct IsdcfNameRequest {
     pub upmix: Option<String>,
     pub subtitle: Option<String>,
     pub subtitle_language: Option<String>,
+    #[serde(default)]
+    pub additional_subtitle_languages: String,
     pub burn_subtitle: Option<String>,
     pub subtitles_burnt_in: bool,
     pub ccap: Option<String>,
@@ -285,6 +287,10 @@ fn isdcf_naming_facts(
             .map(PathBuf::from)
     };
 
+    let subtitle_language = request
+        .subtitle_language
+        .clone()
+        .unwrap_or_else(|| DEFAULT_LANGUAGE.into());
     let config = dcpwizard_core::dcp::DcpConfig {
         title: request.title.clone(),
         standard: standard_of(request.standard.as_deref().unwrap_or(DEFAULT_STANDARD)),
@@ -304,10 +310,11 @@ fn isdcf_naming_facts(
         stereo_3d: some_path(&request.right_eye).is_some(),
         atmos_path: some_path(&request.atmos),
         subtitle_path: some_path(&request.subtitle),
-        subtitle_language: request
-            .subtitle_language
-            .clone()
-            .unwrap_or_else(|| DEFAULT_LANGUAGE.into()),
+        subtitle_language: subtitle_language.clone(),
+        additional_subtitle_languages: dcpwizard_core::dcp::parse_additional_subtitle_languages(
+            &request.additional_subtitle_languages,
+            &subtitle_language,
+        )?,
         ccap_path: some_path(&request.ccap),
         ccap_language: request
             .ccap_language
@@ -405,6 +412,8 @@ pub struct JobConfig {
     atmos: Option<String>,
     subtitle: Option<String>,
     subtitle_language: String,
+    #[serde(default)]
+    additional_subtitle_languages: Vec<String>,
     // subtitle file drawn into the picture during the encode. Registers no
     // timed-text track: burnt-in text is part of the image.
     burn_subtitle: Option<String>,
@@ -553,6 +562,7 @@ fn apply_package_name_to_job(
         audio_map: job.audio_map.clone(),
         subtitle: job.subtitle.clone(),
         subtitle_language: Some(job.subtitle_language.clone()),
+        additional_subtitle_languages: job.additional_subtitle_languages.join(" "),
         burn_subtitle: job.burn_subtitle.clone(),
         subtitles_burnt_in: job.subtitles_burnt_in,
         ccap: job.ccap.clone(),
@@ -706,6 +716,7 @@ pub struct SubmitRequest {
     atmos: Option<String>,
     subtitle: Option<String>,
     subtitle_language: Option<String>,
+    additional_subtitle_languages: Option<String>,
     subtitle_font_size: Option<String>,
     subtitle_colour: Option<String>,
     subtitle_effect: Option<String>,
@@ -940,6 +951,7 @@ fn job_config_of(id: u64, mut request: SubmitRequest) -> Result<JobConfig, Strin
         atmos,
         subtitle,
         subtitle_language,
+        additional_subtitle_languages,
         subtitle_font_size,
         subtitle_colour,
         subtitle_effect,
@@ -1381,6 +1393,7 @@ fn job_config_of(id: u64, mut request: SubmitRequest) -> Result<JobConfig, Strin
         )?;
     }
 
+    let subtitle_language = subtitle_language.unwrap_or_else(|| DEFAULT_LANGUAGE.into());
     Ok(JobConfig {
         id,
         video_path: video,
@@ -1404,7 +1417,11 @@ fn job_config_of(id: u64, mut request: SubmitRequest) -> Result<JobConfig, Strin
         right_eye,
         atmos: atmos.filter(|s| !s.is_empty()),
         subtitle,
-        subtitle_language: subtitle_language.unwrap_or_else(|| DEFAULT_LANGUAGE.into()),
+        additional_subtitle_languages: dcpwizard_core::dcp::parse_additional_subtitle_languages(
+            additional_subtitle_languages.as_deref().unwrap_or_default(),
+            &subtitle_language,
+        )?,
+        subtitle_language,
         burn_subtitle,
         burn_subtitle_font,
         subtitles_burnt_in: subtitles_burnt_in.unwrap_or(false),
@@ -1702,6 +1719,7 @@ fn job_plan(job: &JobConfig) -> dcpwizard_core::preflight::CreatePlan {
         audio_language: job.naming.audio_language.clone(),
         loudness_target: job.loudness_target.clone(),
         subtitle: job.subtitle.as_ref().map(PathBuf::from),
+        additional_subtitle_languages: job.additional_subtitle_languages.clone(),
         subtitle_font: job.subtitle_font.as_ref().map(PathBuf::from),
         subtitle_valign: job.subtitle_valign.clone(),
         ccap: job.ccap.as_ref().map(PathBuf::from),
@@ -3473,6 +3491,7 @@ fn build_dcp_config(
         atmos_path: job.atmos.as_ref().map(PathBuf::from),
         subtitle_path: job.subtitle.as_ref().map(PathBuf::from),
         subtitle_language: job.subtitle_language.clone(),
+        additional_subtitle_languages: job.additional_subtitle_languages.clone(),
         subtitle_opts: dcpwizard_core::subtitle::SubtitleOptions {
             halign: job.subtitle_halign.clone(),
             valign: job.subtitle_valign.clone(),
@@ -4485,6 +4504,7 @@ mod tests {
             atmos: None,
             subtitle: None,
             subtitle_language: "en".into(),
+            additional_subtitle_languages: Vec::new(),
             burn_subtitle: None,
             burn_subtitle_font: None,
             subtitles_burnt_in: false,

@@ -45,6 +45,9 @@ pub struct DcpConfig {
     pub subtitle_path: Option<PathBuf>,
     /// Subtitle language code (default "en").
     pub subtitle_language: String,
+    // languages the open subtitles carry beside subtitle_language, as in bilingual subtitles
+    #[serde(default)]
+    pub additional_subtitle_languages: Vec<String>,
     /// Placement / RTL / wrap / font options for the subtitle conversion. Ignored
     /// for a supplied SMPTE DCST XML (wrapped unchanged).
     #[serde(default)]
@@ -155,6 +158,26 @@ impl DcpConfig {
     pub fn has_library_items(&self) -> bool {
         !self.head_items.is_empty() || !self.tail_items.is_empty()
     }
+}
+
+// the space separated tags of --additional-subtitle-languages and the GUI field
+pub fn parse_additional_subtitle_languages(
+    text: &str,
+    main_language: &str,
+) -> Result<Vec<String>, String> {
+    let mut languages: Vec<String> = Vec::new();
+    for tag in text.split_whitespace() {
+        if tag.eq_ignore_ascii_case(main_language) {
+            return Err(format!(
+                "additional subtitle language {tag} is the subtitle language"
+            ));
+        }
+        if languages.iter().any(|seen| seen.eq_ignore_ascii_case(tag)) {
+            return Err(format!("additional subtitle language {tag} is given twice"));
+        }
+        languages.push(tag.to_string());
+    }
+    Ok(languages)
 }
 
 /// Validate custom container dimensions against the resolution bounds.
@@ -1144,6 +1167,7 @@ pub fn create_dcp_with_progress(
         standard: config.standard,
         main_sound,
         sign_language: config.sign_language_lang.clone(),
+        additional_subtitle_languages: config.additional_subtitle_languages.clone(),
         release_territory: config.release_territory.clone(),
         version_number: config.version_number,
         chain: config.chain.clone(),
@@ -1372,6 +1396,23 @@ mod tests {
         fn cancelled(&self) -> bool {
             true
         }
+    }
+
+    #[test]
+    fn additional_subtitle_languages_split_on_spaces_and_refuse_repeats() {
+        assert_eq!(
+            parse_additional_subtitle_languages(" nl  de ", "fr").unwrap(),
+            ["nl", "de"]
+        );
+        assert!(
+            parse_additional_subtitle_languages("", "fr")
+                .unwrap()
+                .is_empty()
+        );
+        let main = parse_additional_subtitle_languages("nl FR", "fr").unwrap_err();
+        assert!(main.contains("FR is the subtitle language"), "{main}");
+        let twice = parse_additional_subtitle_languages("nl NL", "fr").unwrap_err();
+        assert!(twice.contains("NL is given twice"), "{twice}");
     }
 
     #[test]

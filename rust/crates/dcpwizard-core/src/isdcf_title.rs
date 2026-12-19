@@ -292,11 +292,17 @@ fn container_size(config: &DcpConfig) -> (u32, u32) {
 /// The open text languages and whether they are burnt in. A registered subtitle
 /// track wins over a burn, since the name spells the track the package carries.
 fn open_text(config: &DcpConfig, burnt_in_subtitle: bool) -> (Vec<String>, bool) {
+    let languages = || {
+        std::iter::once(&config.subtitle_language)
+            .chain(&config.additional_subtitle_languages)
+            .cloned()
+            .collect()
+    };
     if config.subtitle_path.is_some() {
-        return (vec![config.subtitle_language.clone()], false);
+        return (languages(), false);
     }
     if burnt_in_subtitle {
-        return (vec![config.subtitle_language.clone()], true);
+        return (languages(), true);
     }
     (Vec::new(), false)
 }

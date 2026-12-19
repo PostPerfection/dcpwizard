@@ -552,6 +552,7 @@ pub fn create_vf_with_keys(
     let mut new_assets: Vec<NewAsset> = Vec::new();
     let mut main_sound_track: Option<PathBuf> = None;
     let mut sound_replaced = false;
+    let mut subtitle_replaced = false;
 
     for (reel_index, entry) in ov_timeline.iter().enumerate() {
         let rep = replacement_for(entry.reel_number);
@@ -653,6 +654,7 @@ pub fn create_vf_with_keys(
                 };
                 let out = Some(a.timed_text_track(sub_lang));
                 new_assets.push(a);
+                subtitle_replaced = true;
                 out
             }
             None => ov_timed_text(&entry.subtitle_asset_id, &entry.subtitle_language),
@@ -768,6 +770,18 @@ pub fn create_vf_with_keys(
         );
     }
 
+    // replacement subtitles carry only the VF's subtitle language
+    let additional_subtitle_languages = match subtitle_replaced {
+        true => Vec::new(),
+        false => match crate::cpl::additional_subtitle_languages_from_cpl(&ov_cpl_content) {
+            Ok(languages) => languages,
+            Err(e) => {
+                tracing::error!("{e}");
+                return Err(VfNotCreated);
+            }
+        },
+    };
+
     // ── Write CPL via the shared postkit writer, then mark it supplemental ──
     let cpl_uuid = uuid::Uuid::new_v4().to_string();
     let cpl_path = vf_dir.join(format!("CPL_{cpl_uuid}.xml"));
@@ -780,6 +794,7 @@ pub fn create_vf_with_keys(
         standard,
         main_sound,
         sign_language: sign_language.filter(|_| !sound_replaced),
+        additional_subtitle_languages,
         ..Default::default()
     };
     if crate::cpl::generate_cpl(&cpl_config, &cpl_uuid, &cpl_path) != 0 {

@@ -324,6 +324,10 @@ struct CreateAudioQol {
 /// variant so it stays under the clippy large-variant threshold.
 #[derive(Args)]
 struct CreateSubtitleOpts {
+    /// Further languages the subtitle file carries, space separated (e.g. "nl de"),
+    /// listed after --subtitle-language in the CPL and the ISDCF name
+    #[arg(long, default_value = "", conflicts_with = "versions")]
+    additional_subtitle_languages: String,
     /// Subtitle horizontal alignment: left, center, or right (default center)
     #[arg(long, value_parser = ["left", "center", "right"])]
     subtitle_halign: Option<String>,
@@ -2731,6 +2735,7 @@ struct IsdcfPackageRequest<'a> {
     sequence_input: bool,
     twok: bool,
     subtitle_language: &'a str,
+    additional_subtitle_languages: &'a [String],
     ccap_language: &'a str,
     release_territory: &'a Option<String>,
     version_number: Option<u32>,
@@ -2782,6 +2787,7 @@ fn isdcf_package(
         atmos_path: plan.atmos.clone(),
         subtitle_path: plan.subtitle.clone(),
         subtitle_language: request.subtitle_language.to_string(),
+        additional_subtitle_languages: request.additional_subtitle_languages.to_vec(),
         ccap_path: plan.ccap.clone(),
         ccap_language: request.ccap_language.to_string(),
         release_territory: request.release_territory.clone(),
@@ -4805,6 +4811,12 @@ fn run() {
 
             let burnt_in_subtitle =
                 subtitle_qol.burn_subtitle.is_some() || subtitle_qol.subtitles_burnt_in;
+            let additional_subtitle_languages = refusals
+                .take(dcpwizard_core::dcp::parse_additional_subtitle_languages(
+                    &subtitle_qol.additional_subtitle_languages,
+                    &subtitle_language,
+                ))
+                .unwrap_or_default();
             let CreateSubtitleOpts {
                 subtitle_halign,
                 subtitle_valign,
@@ -4950,6 +4962,7 @@ fn run() {
                     audio_language: parsed.naming.audio_language.clone(),
                     loudness_target: loudness_target.clone(),
                     subtitle: subtitle.as_deref().map(PathBuf::from),
+                    additional_subtitle_languages: additional_subtitle_languages.clone(),
                     subtitle_font: subtitle_font.as_deref().map(PathBuf::from),
                     subtitle_valign: subtitle_valign.clone(),
                     ccap: ccap.as_deref().map(PathBuf::from),
@@ -4988,6 +5001,7 @@ fn run() {
                         sequence_input,
                         twok,
                         subtitle_language: &subtitle_language,
+                        additional_subtitle_languages: &additional_subtitle_languages,
                         ccap_language: &ccap_language,
                         release_territory: &release_territory,
                         version_number,
@@ -5815,6 +5829,7 @@ fn run() {
                     audio_channels,
                     subtitle_path: subtitle.clone().map(PathBuf::from),
                     subtitle_language: subtitle_language.clone(),
+                    additional_subtitle_languages: additional_subtitle_languages.clone(),
                     subtitle_opts: subtitle_opts.clone(),
                     ccap_path: ccap.clone().map(PathBuf::from),
                     ccap_language: ccap_language.clone(),
@@ -6195,6 +6210,7 @@ fn run() {
                         None => subtitle.map(PathBuf::from),
                     },
                     subtitle_language,
+                    additional_subtitle_languages,
                     subtitle_opts,
                     ccap_path: ccap.map(PathBuf::from),
                     ccap_language,

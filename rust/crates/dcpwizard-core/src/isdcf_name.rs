@@ -648,18 +648,21 @@ fn audio_language(input: &IsdcfNameInput) -> String {
 }
 
 fn text_languages(input: &IsdcfNameInput) -> String {
-    if let Some(tag) = input.open_text_languages.first() {
-        let spelling = dcnc_language(tag);
-        let spelling = if input.open_text_burnt_in {
-            spelling.to_lowercase()
-        } else {
-            spelling
-        };
+    if !input.open_text_languages.is_empty() {
+        let spellings = input
+            .open_text_languages
+            .iter()
+            .map(|tag| match input.open_text_burnt_in {
+                true => dcnc_language(tag).to_lowercase(),
+                false => dcnc_language(tag),
+            })
+            .collect::<Vec<_>>()
+            .join("-");
         let caption = match input.open_text_kind {
             TextKind::Caption => "-OCAP",
             TextKind::Subtitle => "",
         };
-        return format!("-{spelling}{caption}");
+        return format!("-{spellings}{caption}");
     }
 
     if let Some(tag) = input.closed_text_languages.first() {
@@ -1199,6 +1202,36 @@ mod tests {
         assert_eq!(
             isdcf_name(&input),
             "BezuglichMeine_TST-1_F_XX-XX_MOS_2K_20230118_SMPTE_OV"
+        );
+    }
+
+    #[test]
+    fn every_open_text_language_is_spelled_before_ocap() {
+        let bilingual = IsdcfNameInput {
+            open_text_languages: vec!["fr".to_string(), "nl".to_string()],
+            ..hello()
+        };
+        assert_eq!(
+            isdcf_name(&bilingual),
+            "Hello_TST-1_F_XX-FR-NL_MOS_2K_20230118_SMPTE_OV"
+        );
+
+        let burnt = IsdcfNameInput {
+            open_text_burnt_in: true,
+            ..bilingual.clone()
+        };
+        assert_eq!(
+            isdcf_name(&burnt),
+            "Hello_TST-1_F_XX-fr-nl_MOS_2K_20230118_SMPTE_OV"
+        );
+
+        let captions = IsdcfNameInput {
+            open_text_kind: TextKind::Caption,
+            ..bilingual
+        };
+        assert_eq!(
+            isdcf_name(&captions),
+            "Hello_TST-1_F_XX-FR-NL-OCAP_MOS_2K_20230118_SMPTE_OV"
         );
     }
 

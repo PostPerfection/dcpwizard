@@ -64,6 +64,7 @@ pub struct CreatePlan {
     pub audio_language: Option<String>,
     pub loudness_target: Option<String>,
     pub subtitle: Option<PathBuf>,
+    pub additional_subtitle_languages: Vec<String>,
     pub subtitle_font: Option<PathBuf>,
     pub subtitle_valign: Option<String>,
     pub ccap: Option<PathBuf>,
@@ -121,6 +122,7 @@ impl Default for CreatePlan {
             audio_language: None,
             loudness_target: None,
             subtitle: None,
+            additional_subtitle_languages: Vec::new(),
             subtitle_font: None,
             subtitle_valign: None,
             ccap: None,
@@ -196,7 +198,7 @@ enum CheckReads {
 }
 
 // cheapest and most specific first: the first refusal printed is the one to fix
-const PLAN_CHECKS: [(PlanCheck, CheckReads); 25] = [
+const PLAN_CHECKS: [(PlanCheck, CheckReads); 26] = [
     (check_picture_mxf, CheckReads::Picture),
     (check_precompressed_colourspace, CheckReads::Picture),
     (check_precompressed_picture, CheckReads::Picture),
@@ -221,6 +223,7 @@ const PLAN_CHECKS: [(PlanCheck, CheckReads); 25] = [
     (check_signed_when_encrypted, CheckReads::Job),
     (check_atmos, CheckReads::Job),
     (check_timed_text, CheckReads::Job),
+    (check_additional_subtitle_languages, CheckReads::Job),
     (check_resume, CheckReads::Picture),
 ];
 
@@ -776,6 +779,18 @@ fn check_timed_text(plan: &CreatePlan) -> Result<(), String> {
     Ok(())
 }
 
+fn check_additional_subtitle_languages(plan: &CreatePlan) -> Result<(), String> {
+    let has_subtitle_track = plan.subtitle.is_some()
+        || plan
+            .timeline
+            .as_ref()
+            .is_some_and(crate::timeline_build::carries_subtitle);
+    if plan.additional_subtitle_languages.is_empty() || has_subtitle_track {
+        return Ok(());
+    }
+    Err("additional subtitle languages need a subtitle track".into())
+}
+
 fn check_resume(plan: &CreatePlan) -> Result<(), String> {
     if !plan.resume {
         return Ok(());
@@ -897,6 +912,22 @@ pub(crate) fn read_wav_spec(path: &Path) -> Result<hound::WavSpec, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn additional_subtitle_languages_need_a_subtitle_track() {
+        let without_track = CreatePlan {
+            additional_subtitle_languages: vec!["nl".into()],
+            ..CreatePlan::default()
+        };
+        let refusal = check_additional_subtitle_languages(&without_track).unwrap_err();
+        assert!(refusal.contains("need a subtitle track"), "{refusal}");
+
+        let with_track = CreatePlan {
+            subtitle: Some(PathBuf::from("subs.srt")),
+            ..without_track
+        };
+        assert!(check_additional_subtitle_languages(&with_track).is_ok());
+    }
 
     fn plan_with_picture(picture: PathBuf) -> CreatePlan {
         CreatePlan {

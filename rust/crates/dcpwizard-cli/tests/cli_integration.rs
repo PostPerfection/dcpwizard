@@ -1375,6 +1375,57 @@ fn create_names_subtitles_the_source_already_has_burnt_in_in_lower_case() {
 }
 
 #[test]
+fn create_lists_additional_subtitle_languages_in_the_cpl_and_the_name() {
+    let dir = TempDir::new().unwrap();
+    let video = dir.path().join("hd.mp4");
+    write_test_video(&video, 1920, 1080);
+    let srt = dir.path().join("cues.srt");
+    write_test_srt(&srt);
+
+    create_with(
+        &dir,
+        &video,
+        &[
+            "--isdcf-name",
+            "--subtitle",
+            srt.to_str().unwrap(),
+            "--subtitle-language",
+            "fr",
+            "--additional-subtitle-languages",
+            "nl de",
+        ],
+    )
+    .assert()
+    .success();
+
+    let package = std::fs::read_dir(dir.path().join("out"))
+        .unwrap()
+        .flatten()
+        .map(|entry| entry.path())
+        .find(|path| path.is_dir())
+        .expect("a package folder");
+    let name = package.file_name().unwrap().to_string_lossy().into_owned();
+    assert!(name.contains("-FR-NL-DE_"), "{name}");
+    let cpl = std::fs::read_to_string(file_starting_with(&package, "CPL_")).unwrap();
+    assert!(
+        cpl.contains("<meta:MainSubtitleLanguageList>fr nl de</meta:MainSubtitleLanguageList>"),
+        "{cpl}"
+    );
+}
+
+#[test]
+fn create_refuses_additional_subtitle_languages_without_a_subtitle_track() {
+    let dir = TempDir::new().unwrap();
+    let video = dir.path().join("hd.mp4");
+    write_test_video(&video, 1920, 1080);
+
+    create_with(&dir, &video, &["--additional-subtitle-languages", "nl"])
+        .assert()
+        .failure()
+        .stdout(predicate::str::contains("need a subtitle track"));
+}
+
+#[test]
 fn create_refuses_an_unknown_territory_type() {
     let dir = TempDir::new().unwrap();
     let video = dir.path().join("hd.mp4");

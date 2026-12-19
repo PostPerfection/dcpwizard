@@ -63,6 +63,10 @@ const CREATE_OPTION_BY_FORM_KEY: &[(&str, CreateOption)] = &[
     ("contentKind", CreateOption::ContentKind),
     ("encrypt", CreateOption::Ticked("encrypt")),
     ("subtitleLanguage", text("subtitle_language")),
+    (
+        "additionalSubtitleLanguages",
+        text("additional_subtitle_languages"),
+    ),
     ("subtitleFontSize", text("subtitle_font_size")),
     ("subtitleColour", text("subtitle_colour")),
     ("subtitleEffect", text("subtitle_effect")),

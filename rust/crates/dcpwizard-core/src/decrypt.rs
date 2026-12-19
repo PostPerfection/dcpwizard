@@ -235,6 +235,9 @@ fn decrypt_dcp_inner(config: &DcpDecryptConfig) -> Result<usize, String> {
         // the source sound MXF ships unchanged, so its layout still describes the output
         main_sound: crate::cpl::main_sound_from_cpl(&cpl_content),
         sign_language: None,
+        additional_subtitle_languages: crate::cpl::additional_subtitle_languages_from_cpl(
+            &cpl_content,
+        )?,
         ..Default::default()
     };
     if crate::cpl::generate_cpl(&cpl_config, &cpl_uuid, &out_cpl_path) != 0 {

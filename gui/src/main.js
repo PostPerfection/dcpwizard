@@ -1863,6 +1863,7 @@ function isdcfNameRequest() {
     upmix: document.getElementById("prop-upmix")?.value || "none",
     subtitle: firstSubtitleAsset(timeline, assetById)?.path || null,
     subtitleLanguage: document.getElementById("prop-subtitle-language")?.value || "en",
+    additionalSubtitleLanguages: document.getElementById("prop-additional-subtitle-languages")?.value || "",
     burnSubtitle: document.getElementById("prop-burn-subtitle")?.value || null,
     subtitlesBurntIn: document.getElementById("prop-subtitles-burnt-in")?.checked || false,
     ccap: document.getElementById("prop-ccap")?.value || null,
@@ -1912,7 +1913,8 @@ async function refreshPackageNamePreview() {
 
 const PACKAGE_NAME_PREVIEW_CONTROLS = [
   "prop-title", "prop-isdcf-naming", "prop-content-kind", "prop-standard", "prop-resolution", "prop-framerate",
-  "prop-subtitle-language", "prop-subtitles-burnt-in", "prop-ccap-language", "prop-audio-language", "prop-studio",
+  "prop-subtitle-language", "prop-additional-subtitle-languages", "prop-subtitles-burnt-in", "prop-ccap-language",
+  "prop-audio-language", "prop-studio",
   "prop-territory-type", "prop-content-versions", "prop-temp-version", "prop-pre-release",
   "prop-red-band", "prop-two-d-version-of-three-d", "prop-version-file",
   "prop-crop-left", "prop-crop-right", "prop-crop-top", "prop-crop-bottom", "prop-rotate",
@@ -1981,6 +1983,7 @@ function jobRequest({ title, output, encrypt, keyOut }) {
     atmos: document.getElementById("prop-atmos")?.value || null,
     subtitle: null,
     subtitleLanguage: document.getElementById("prop-subtitle-language")?.value || "en",
+    additionalSubtitleLanguages: document.getElementById("prop-additional-subtitle-languages")?.value || "",
     subtitleFontSize: document.getElementById("prop-subtitle-font-size")?.value || null,
     subtitleColour: document.getElementById("prop-subtitle-colour")?.value || null,
     subtitleEffect: document.getElementById("prop-subtitle-effect")?.value || null,

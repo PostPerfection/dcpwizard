@@ -22,6 +22,9 @@ pub struct CplConfig {
     /// carries the SignLanguageVideo ExtensionMetadata with this Language Tag.
     #[serde(default)]
     pub sign_language: Option<String>,
+    // written after the main subtitle language in MainSubtitleLanguageList, as libdcp does
+    #[serde(default)]
+    pub additional_subtitle_languages: Vec<String>,
     /// ST 429-16 composition identity. Every one is optional in the schema and
     /// the order here is the order the schema requires them in.
     #[serde(default)]
@@ -293,6 +296,23 @@ pub fn main_sound_from_cpl(cpl_xml: &str) -> Option<MainSound> {
 
 const SIGN_LANGUAGE_VIDEO_SCOPE: &str = "http://isdcf.com/2017/10/SignLanguageVideo";
 const SIGN_LANGUAGE_TAG_PROPERTY: &str = "Language Tag";
+
+pub fn additional_subtitle_languages_from_cpl(cpl_xml: &str) -> Result<Vec<String>, String> {
+    let doc = roxmltree::Document::parse(cpl_xml).map_err(|error| error.to_string())?;
+    let list = doc
+        .descendants()
+        .find(|n| n.has_tag_name("MainSubtitleLanguageList"))
+        .and_then(|n| n.text());
+    Ok(list
+        .map(|languages| {
+            languages
+                .split_whitespace()
+                .skip(1)
+                .map(String::from)
+                .collect()
+        })
+        .unwrap_or_default())
+}
 
 pub fn sign_language_from_cpl(cpl_xml: &str) -> Option<String> {
     let doc = roxmltree::Document::parse(cpl_xml).ok()?;
@@ -728,9 +748,13 @@ fn composition_metadata_block(config: &CplConfig, reel: &CplReel, sound: &MainSo
     ));
     b.push_str("          </meta:MainPictureActiveArea>\n");
     if let Some(ref lang) = reel.subtitle_language {
+        let languages = std::iter::once(lang)
+            .chain(&config.additional_subtitle_languages)
+            .map(|language| escape_xml(language))
+            .collect::<Vec<_>>()
+            .join(" ");
         b.push_str(&format!(
-            "          <meta:MainSubtitleLanguageList>{}</meta:MainSubtitleLanguageList>\n",
-            escape_xml(lang)
+            "          <meta:MainSubtitleLanguageList>{languages}</meta:MainSubtitleLanguageList>\n"
         ));
     }
     // Bv2.1 marker, matching the ISDCF SMPTE-Bv21 test content
@@ -1244,6 +1268,41 @@ mod tests {
         let cc_pos = xml.find("<tt:ClosedCaption").unwrap();
         let close_pos = xml.find("</AssetList>").unwrap();
         assert!(cc_pos < close_pos);
+    }
+
+    #[test]
+    fn additional_subtitle_languages_follow_the_main_one_and_read_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("CPL.xml");
+        let mut reel = sound_reel();
+        reel.subtitle_id = Some("sub-uuid-1".into());
+        reel.subtitle_edit_rate_num = 24;
+        reel.subtitle_edit_rate_den = 1;
+        reel.subtitle_duration = 240;
+        reel.subtitle_language = Some("fr".into());
+        let config = CplConfig {
+            title: "Bilingual".into(),
+            content_kind: "feature".into(),
+            reels: vec![reel],
+            standard: crate::Standard::Smpte,
+            main_sound: Some(MainSound {
+                configuration: main_sound_configuration(1, 1, None, None),
+                sample_rate: 48000,
+            }),
+            additional_subtitle_languages: vec!["nl".into(), "de".into()],
+            ..Default::default()
+        };
+        assert_eq!(generate_cpl(&config, "cpl1", &path), 0);
+        let xml = std::fs::read_to_string(&path).unwrap();
+
+        assert!(
+            xml.contains("<meta:MainSubtitleLanguageList>fr nl de</meta:MainSubtitleLanguageList>"),
+            "{xml}"
+        );
+        assert_eq!(
+            additional_subtitle_languages_from_cpl(&xml).unwrap(),
+            ["nl", "de"]
+        );
     }
 
     /// Some servers hash-check the CPL rather than the PKL, so a timed-text

@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Added
+- **Bilingual subtitles name every language**: `create --additional-subtitle-languages "nl de"` and the Properties field Additional subtitle languages list the further languages the subtitle file carries. The CPL's MainSubtitleLanguageList has them after `--subtitle-language`, as libdcp writes it, and the ISDCF name spells them all, `FR-NL-DE`. A build with extra languages and no subtitle track is refused before the encode, as is a language given twice or the subtitle language itself. `decrypt`, the J2K transcode and `create-vf` keep the source CPL's extra languages, unless the VF replaces the subtitles.
 - **`export --format wav` writes a DCP's sound alone**: every reel's sound, decrypted with a KDM or KEYS.json when it is encrypted, joined in reel order into one 24-bit WAV with the DCP's channels. The GUI's export Format select has WAV (sound only).
 - **A stereo sound gets a hint**: when the sound fills two channels after any map or upmix, a hint before the build says the centre speaker stays silent and names `--upmix` and the `--audio-map 1:L,2:R,1:C@-6,2:C@-6` feed to the centre.
 

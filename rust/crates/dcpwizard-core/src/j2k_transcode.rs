@@ -362,6 +362,9 @@ pub fn transcode_dcp_with_progress(
         // only the picture is re-encoded, so the source's sound layout still holds
         main_sound: crate::cpl::main_sound_from_cpl(&cpl_content),
         sign_language: None,
+        additional_subtitle_languages: crate::cpl::additional_subtitle_languages_from_cpl(
+            &cpl_content,
+        )?,
         ..Default::default()
     };
     if crate::cpl::generate_cpl(&cpl_config, &cpl_uuid, &out_cpl_path) != 0 {
