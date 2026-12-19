@@ -5,6 +5,7 @@ const EXPORT_FORMATS = {
   h265: { extensions: ["mp4"], takesCrf: true },
   dnxhr: { extensions: ["mov", "mxf"], takesCrf: false },
   "image-sequence": { extensions: [], takesCrf: false },
+  wav: { extensions: ["wav"], takesCrf: false },
 };
 
 export const DEFAULT_CRF = 18;
@@ -54,6 +55,7 @@ export function exportRequestFrom(fields) {
       input: fields.input,
       output: fields.output,
       format: fields.format,
+      master_colourspace: fields.masterColourspace,
       crf: takesCrf(fields.format) ? crfFrom(fields.crf) : null,
       audio: fields.audio || null,
       kdm: fields.kdm || null,

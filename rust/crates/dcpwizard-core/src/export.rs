@@ -20,6 +20,7 @@ pub enum ExportFormat {
     H265,
     DnxHr,
     ImageSequence,
+    Wav,
 }
 
 /// The formats that come out as one movie file. An image sequence has no
@@ -40,7 +41,7 @@ impl ExportFormat {
             ExportFormat::H264 => Some(MovieFormat::H264),
             ExportFormat::H265 => Some(MovieFormat::H265),
             ExportFormat::DnxHr => Some(MovieFormat::DnxHr),
-            ExportFormat::ImageSequence => None,
+            ExportFormat::ImageSequence | ExportFormat::Wav => None,
         }
     }
 }
@@ -81,11 +82,12 @@ impl MovieFormat {
 }
 
 /// Export configuration.
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ExportConfig {
     pub input: PathBuf,
     pub output_path: PathBuf,
     pub format: ExportFormat,
+    pub master_colourspace: postkit::colour::ColourSpace,
     pub quality_crf: u32,
     pub audio_mxf: Option<PathBuf>,
     pub kdm: Option<PathBuf>,
@@ -104,6 +106,9 @@ const SOUND_WORK_PREFIX: &str = ".dcpwizard-export-";
 const IMAGE_SEQUENCE_PATTERN: &str = "frame_%08d.png";
 // ffmpeg numbers an image sequence from 1
 const IMAGE_SEQUENCE_FIRST_NUMBER: u32 = 1;
+const WAV_EXTENSION: &str = "wav";
+const SOUND_EXPORT_CANCEL_CHECK_INTERVAL: std::time::Duration =
+    std::time::Duration::from_millis(100);
 
 fn image_sequence_frame_name(number: u32) -> String {
     format!("frame_{number:08}.png")
@@ -406,10 +411,16 @@ pub fn export_dcp(
     let (width, height, edit_rate_num, edit_rate_den) = pictures[0].0.raster();
 
     let movie = config.format.movie();
-    let sounds = match movie {
-        Some(_) => every_reel_sound(&reels)?,
-        None => Vec::new(),
+    let sounds = match config.format {
+        ExportFormat::ImageSequence => Vec::new(),
+        _ => every_reel_sound(&reels)?,
     };
+    if config.format == ExportFormat::Wav && sounds.is_empty() {
+        return Err(format!(
+            "{} has no sound track to export",
+            config.input.display()
+        ));
+    }
     let sounds = sounds
         .into_iter()
         .map(|sound| encrypted_sound_asset_id(&sound).map(|asset_id| (sound, asset_id)))
@@ -420,6 +431,37 @@ pub fn export_dcp(
         config.recipient_key.as_deref(),
         config.keys.as_deref(),
     )?;
+    let fps = (f64::from(edit_rate_num) / f64::from(edit_rate_den)).round() as u32;
+    let seconds = |frames: u64| exact_seconds(frames, edit_rate_num, edit_rate_den);
+
+    if config.format == ExportFormat::Wav {
+        require_sound_keys(&sounds, key_source.as_ref())?;
+        let output = with_default_extension(&config.output_path, WAV_EXTENSION);
+        let sound_inputs = SoundInputs::prepare(sounds, key_source.as_ref(), &output, fps)?;
+        drop(key_source);
+        let mut command = std::process::Command::new("ffmpeg");
+        command.args(["-y", "-v", "error"]);
+        let reel_frames: Vec<&Range<u32>> = pictures.iter().map(|(_, frames)| frames).collect();
+        add_sound_inputs(
+            &mut command,
+            &sound_inputs.files,
+            &reels,
+            &reel_frames,
+            seconds,
+        );
+        if sound_inputs.files.len() > 1 {
+            add_sound_concatenation(&mut command, 0, sound_inputs.files.len());
+        }
+        command.args(["-c:a", "pcm_s24le", "-rf64", "auto"]);
+        command.arg(&output);
+        let total_frames: u64 = reel_frames.iter().map(|frames| frames.len() as u64).sum();
+        run_sound_export(command, &output, cancel)?;
+        on_progress(total_frames, total_frames);
+        tracing::info!("Exported the sound to {}", output.display());
+        return Ok(());
+    }
+
+    let colour = postkit::colour::XyzToRec709::new(config.master_colourspace)?;
     let mut reel_pictures = Vec::with_capacity(pictures.len());
     for ((picture, frames), reel) in pictures.into_iter().zip(&reels) {
         let contexts = match (&key_source, picture.writer_info.encrypted_essence) {
@@ -435,11 +477,7 @@ pub fn export_dcp(
             frames,
         });
     }
-    let encrypted_sound = sounds.iter().find(|(_, asset_id)| asset_id.is_some());
-    if let (Some((sound, _)), None) = (encrypted_sound, &key_source) {
-        return Err(encrypted_without_keys(sound));
-    }
-
+    require_sound_keys(&sounds, key_source.as_ref())?;
     let crf = if config.quality_crf == 0 {
         DEFAULT_CRF
     } else {
@@ -448,61 +486,36 @@ pub fn export_dcp(
 
     let mut command = std::process::Command::new("ffmpeg");
     command
-        .args(["-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "xyz12le"])
+        .args(["-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb48le"])
         .arg("-s")
         .arg(format!("{width}x{height}"))
         .arg("-r")
         .arg(format!("{edit_rate_num}/{edit_rate_den}"))
         .args(["-i", "pipe:0"]);
 
-    // removed on drop, on every path out
-    let mut sound_work: Option<tempfile::TempDir> = None;
+    let mut sound_work: Option<SoundInputs> = None;
     let target = match movie {
         Some(movie) => {
-            let output = if config.output_path.extension().is_none() {
-                config.output_path.with_extension(movie.file_extension())
-            } else {
-                config.output_path.clone()
-            };
-            if encrypted_sound.is_some() {
-                sound_work = Some(sound_work_directory(&output)?);
-            }
-            let fps = (f64::from(edit_rate_num) / f64::from(edit_rate_den)).round() as u32;
-            let sound_inputs = sounds
-                .into_iter()
-                .map(
-                    |(sound, asset_id)| match (asset_id, &key_source, &sound_work) {
-                        (Some(asset_id), Some(keys), Some(work)) => {
-                            let decrypted = crate::decrypt::process_sound(
-                                &sound.to_string_lossy(),
-                                &asset_id,
-                                keys,
-                                fps,
-                                work.path(),
-                            )?
-                            .expect("a sound path and asset id give a sound track");
-                            Ok(work.path().join(decrypted.filename))
-                        }
-                        _ => Ok(sound),
-                    },
-                )
-                .collect::<Result<Vec<_>, String>>()?;
-            let seconds = |frames: u64| exact_seconds(frames, edit_rate_num, edit_rate_den);
-            for ((sound, reel), reel_picture) in sound_inputs.iter().zip(&reels).zip(&reel_pictures)
-            {
-                if let Some(span) = &reel.span {
-                    command.arg("-ss").arg(seconds(span.sound_entry_point));
-                    command
-                        .arg("-t")
-                        .arg(seconds(reel_picture.frames.len() as u64));
-                }
-                command.arg("-i").arg(sound);
-            }
-            if sound_inputs.len() > 1 {
-                add_sound_concatenation(&mut command, sound_inputs.len());
+            let output = with_default_extension(&config.output_path, movie.file_extension());
+            let sound_inputs = SoundInputs::prepare(sounds, key_source.as_ref(), &output, fps)?;
+            let reel_frames: Vec<&Range<u32>> = reel_pictures
+                .iter()
+                .map(|picture| &picture.frames)
+                .collect();
+            add_sound_inputs(
+                &mut command,
+                &sound_inputs.files,
+                &reels,
+                &reel_frames,
+                seconds,
+            );
+            if sound_inputs.files.len() > 1 {
+                command.args(["-map", "0:v"]);
+                add_sound_concatenation(&mut command, 1, sound_inputs.files.len());
             }
             add_movie_arguments(&mut command, movie, crf);
             command.arg(&output);
+            sound_work = Some(sound_inputs);
             ExportTarget::Movie(output)
         }
         None => {
@@ -521,6 +534,7 @@ pub fn export_dcp(
 
     let picture = ExportPicture {
         reels: reel_pictures,
+        colour,
         width,
         height,
     };
@@ -536,15 +550,144 @@ pub fn export_dcp(
     Ok(())
 }
 
-// the picture is input 0, each reel's sound follows in reel order
-fn add_sound_concatenation(command: &mut std::process::Command, sound_inputs: usize) {
-    let inputs: String = (1..=sound_inputs)
+fn require_sound_keys(
+    sounds: &[(PathBuf, Option<String>)],
+    key_source: Option<&postkit::content_keys::ContentKeys>,
+) -> Result<(), String> {
+    let encrypted_sound = sounds.iter().find(|(_, asset_id)| asset_id.is_some());
+    match (encrypted_sound, key_source) {
+        (Some((sound, _)), None) => Err(encrypted_without_keys(sound)),
+        _ => Ok(()),
+    }
+}
+
+fn with_default_extension(output: &Path, extension: &str) -> PathBuf {
+    if output.extension().is_none() {
+        output.with_extension(extension)
+    } else {
+        output.to_path_buf()
+    }
+}
+
+struct SoundInputs {
+    files: Vec<PathBuf>,
+    // tempfile removes the directory on drop, so the decrypted sound lasts until ffmpeg has read it
+    _decrypted: Option<tempfile::TempDir>,
+}
+
+impl SoundInputs {
+    fn prepare(
+        sounds: Vec<(PathBuf, Option<String>)>,
+        key_source: Option<&postkit::content_keys::ContentKeys>,
+        output: &Path,
+        fps: u32,
+    ) -> Result<Self, String> {
+        let decrypted = match (
+            sounds.iter().any(|(_, asset_id)| asset_id.is_some()),
+            key_source,
+        ) {
+            (true, Some(_)) => Some(sound_work_directory(output)?),
+            _ => None,
+        };
+        let files = sounds
+            .into_iter()
+            .map(
+                |(sound, asset_id)| match (asset_id, key_source, &decrypted) {
+                    (Some(asset_id), Some(keys), Some(work)) => {
+                        let decrypted = crate::decrypt::process_sound(
+                            &sound.to_string_lossy(),
+                            &asset_id,
+                            keys,
+                            fps,
+                            work.path(),
+                        )?
+                        .expect("a sound path and asset id give a sound track");
+                        Ok(work.path().join(decrypted.filename))
+                    }
+                    _ => Ok(sound),
+                },
+            )
+            .collect::<Result<Vec<_>, String>>()?;
+        Ok(SoundInputs {
+            files,
+            _decrypted: decrypted,
+        })
+    }
+}
+
+fn add_sound_inputs(
+    command: &mut std::process::Command,
+    sounds: &[PathBuf],
+    reels: &[ExportReel],
+    reel_frames: &[&Range<u32>],
+    seconds: impl Fn(u64) -> String,
+) {
+    for ((sound, reel), frames) in sounds.iter().zip(reels).zip(reel_frames) {
+        if let Some(span) = &reel.span {
+            command.arg("-ss").arg(seconds(span.sound_entry_point));
+            command.arg("-t").arg(seconds(frames.len() as u64));
+        }
+        command.arg("-i").arg(sound);
+    }
+}
+
+fn add_sound_concatenation(
+    command: &mut std::process::Command,
+    first_input: usize,
+    sound_inputs: usize,
+) {
+    let inputs: String = (first_input..first_input + sound_inputs)
         .map(|input| format!("[{input}:a]"))
         .collect();
     command
         .arg("-filter_complex")
         .arg(format!("{inputs}concat=n={sound_inputs}:v=0:a=1[sound]"));
-    command.args(["-map", "0:v", "-map", "[sound]"]);
+    command.args(["-map", "[sound]"]);
+}
+
+fn run_sound_export(
+    mut command: std::process::Command,
+    output: &Path,
+    cancel: &AtomicBool,
+) -> Result<(), String> {
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
+    let mut child = command
+        .spawn()
+        .map_err(|e| format!("could not run ffmpeg: {e}"))?;
+    let mut stderr = child.stderr.take().expect("ffmpeg's stderr is piped");
+    let stderr_text = std::thread::spawn(move || {
+        let mut text = String::new();
+        let _ = stderr.read_to_string(&mut text);
+        text
+    });
+    let status = loop {
+        if cancel.load(Ordering::Relaxed) {
+            let _ = child.kill();
+            let _ = child.wait();
+            let _ = std::fs::remove_file(output);
+            return Err(CANCELLED.to_string());
+        }
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => std::thread::sleep(SOUND_EXPORT_CANCEL_CHECK_INTERVAL),
+            Err(e) => return Err(format!("could not wait for ffmpeg: {e}")),
+        }
+    };
+    let stderr_text = stderr_text
+        .join()
+        .expect("the stderr reader does not panic");
+    if status.success() {
+        return Ok(());
+    }
+    let _ = std::fs::remove_file(output);
+    Err(format!(
+        "ffmpeg could not export to {}: {}",
+        output.display(),
+        stderr_text.trim()
+    ))
 }
 
 // ffmpeg keeps time in microseconds
@@ -594,9 +737,8 @@ fn add_movie_arguments(command: &mut std::process::Command, movie: MovieFormat, 
     command.arg("-c:a").arg(movie.audio_codec());
 }
 
-// a DCP picture is X'Y'Z' at DCI gamma 2.6: swscale undoes that, out_color_matrix picks the
-// Rec.709 matrix over swscale's 601 default, and setparams tags what the player has to assume
 fn rec709_filter(movie: MovieFormat) -> String {
+    // swscale converts with the 601 matrix unless out_color_matrix names another
     format!(
         "scale=out_color_matrix=bt709:out_range=tv,format={},\
          setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv",
@@ -614,6 +756,7 @@ struct ReelPicture {
 
 struct ExportPicture {
     reels: Vec<ReelPicture>,
+    colour: postkit::colour::XyzToRec709,
     width: u32,
     height: u32,
 }
@@ -723,6 +866,7 @@ fn stream_frames(
     let frames = picture.frames();
     let ExportPicture {
         reels,
+        colour,
         width,
         height,
     } = picture;
@@ -743,13 +887,14 @@ fn stream_frames(
     std::thread::scope(|scope| {
         let stopped = &stopped;
         let codestream_receiver = &codestream_receiver;
+        let colour = &colour;
         scope.spawn(move || {
             read_codestreams(reels, codestream_sender, slot_receiver, cancel, stopped)
         });
         for _ in 0..workers {
             let decoded_sender = decoded_sender.clone();
             scope.spawn(move || {
-                decode_codestreams(codestream_receiver, decoded_sender, width, height)
+                decode_codestreams(codestream_receiver, decoded_sender, colour, width, height)
             });
         }
         drop(decoded_sender);
@@ -816,6 +961,7 @@ fn read_codestreams(
 fn decode_codestreams(
     codestreams: &Mutex<Receiver<ReadCodestream>>,
     decoded: SyncSender<DecodedPicture>,
+    colour: &postkit::colour::XyzToRec709,
     width: u32,
     height: u32,
 ) {
@@ -827,9 +973,9 @@ fn decode_codestreams(
         else {
             return;
         };
-        let picture = read
-            .codestream
-            .and_then(|codestream| decode_to_xyz12le(read.frame_index, codestream, width, height));
+        let picture = read.codestream.and_then(|codestream| {
+            decode_to_rgb48le(read.frame_index, codestream, colour, width, height)
+        });
         let decoded_picture = DecodedPicture {
             position: read.position,
             picture,
@@ -840,9 +986,10 @@ fn decode_codestreams(
     }
 }
 
-fn decode_to_xyz12le(
+fn decode_to_rgb48le(
     index: u32,
     codestream: Vec<u8>,
+    colour: &postkit::colour::XyzToRec709,
     width: u32,
     height: u32,
 ) -> Result<Vec<u8>, String> {
@@ -854,9 +1001,11 @@ fn decode_to_xyz12le(
             frame.width, frame.height
         ));
     }
-    frame
+    let mut picture = frame
         .to_xyz12le()
-        .map_err(|e| format!("picture frame {index}: {e}"))
+        .map_err(|e| format!("picture frame {index}: {e}"))?;
+    colour.frame_xyz12le_to_rgb48le_inplace(&mut picture);
+    Ok(picture)
 }
 
 fn write_in_order(
@@ -950,6 +1099,20 @@ mod tests {
     const PICTURE_MXF_FRAMES: usize = 4;
     const PICTURE_MXF_FPS: u32 = 24;
 
+    fn config(input: PathBuf, output_path: PathBuf, format: ExportFormat) -> ExportConfig {
+        ExportConfig {
+            input,
+            output_path,
+            format,
+            master_colourspace: postkit::colour::ColourSpace::Rec709,
+            quality_crf: 0,
+            audio_mxf: None,
+            kdm: None,
+            recipient_key: None,
+            keys: None,
+        }
+    }
+
     fn write_picture_mxf(directory: &Path) -> PathBuf {
         let codestream = std::fs::read(
             Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -984,15 +1147,71 @@ mod tests {
     }
 
     #[test]
+    fn a_wav_export_writes_the_sound_track_sample_for_sample() {
+        const SAMPLE_RATE: u32 = 48_000;
+        const CHANNELS: u16 = 2;
+        let directory = tempfile::tempdir().unwrap();
+        let picture = write_picture_mxf(directory.path());
+        let frames = PICTURE_MXF_FRAMES * SAMPLE_RATE as usize / PICTURE_MXF_FPS as usize;
+        let samples: Vec<i32> = (0..frames * usize::from(CHANNELS))
+            .map(|index| (index as i32 * 997) % (1 << 23) - (1 << 22))
+            .collect();
+        let spec = postkit::wav_io::WavSpec {
+            channels: CHANNELS,
+            sample_rate: SAMPLE_RATE,
+            bits_per_sample: 24,
+            sample_format: postkit::wav_io::SampleFormat::Int,
+        };
+        let wav = directory.path().join("sound.wav");
+        postkit::wav_io::write_interleaved_exact(
+            &wav,
+            spec,
+            &postkit::wav_io::Samples::Int(samples.clone()),
+        )
+        .unwrap();
+        let sound = directory.path().join("sound.mxf");
+        crate::mxf_wrap::wrap_mxf_files(
+            vec![wav],
+            &sound,
+            crate::mxf_wrap::MxfType::PcmAudio,
+            PICTURE_MXF_FPS,
+            None,
+            None,
+            None,
+        )
+        .unwrap();
+        let output = directory.path().join("exported");
+
+        export_dcp(
+            &ExportConfig {
+                audio_mxf: Some(sound),
+                ..config(picture, output.clone(), ExportFormat::Wav)
+            },
+            &AtomicBool::new(false),
+            &mut |_, _| {},
+        )
+        .unwrap();
+
+        let (exported_spec, exported) =
+            postkit::wav_io::read_interleaved_exact(&output.with_extension("wav")).unwrap();
+        assert_eq!(exported_spec.channels, CHANNELS);
+        assert_eq!(exported_spec.sample_rate, SAMPLE_RATE);
+        assert_eq!(exported_spec.bits_per_sample, 24);
+        let postkit::wav_io::Samples::Int(exported) = exported else {
+            panic!("the export wrote float samples");
+        };
+        assert!(exported == samples, "the exported samples differ");
+    }
+
+    #[test]
     fn a_cancelled_export_returns_cancelled_and_leaves_no_output() {
         let directory = tempfile::tempdir().unwrap();
         let output = directory.path().join("screener.mov");
-        let config = ExportConfig {
-            input: write_picture_mxf(directory.path()),
-            output_path: output.clone(),
-            format: ExportFormat::ProRes,
-            ..ExportConfig::default()
-        };
+        let config = config(
+            write_picture_mxf(directory.path()),
+            output.clone(),
+            ExportFormat::ProRes,
+        );
         let mut reported = Vec::new();
 
         let result = export_dcp(&config, &AtomicBool::new(true), &mut |frame, total| {

@@ -10,12 +10,13 @@ const DEFAULT_CRF: u32 = 18;
 const PROGRESS_EMIT_INTERVAL: Duration = Duration::from_millis(250);
 const ALREADY_RUNNING: &str = "an export is already running";
 
-const FORMAT_WORDS: [(&str, ExportFormat); 5] = [
+const FORMAT_WORDS: [(&str, ExportFormat); 6] = [
     ("prores", ExportFormat::ProRes),
     ("h264", ExportFormat::H264),
     ("h265", ExportFormat::H265),
     ("dnxhr", ExportFormat::DnxHr),
     ("image-sequence", ExportFormat::ImageSequence),
+    ("wav", ExportFormat::Wav),
 ];
 
 #[derive(Deserialize)]
@@ -23,6 +24,7 @@ pub struct ExportRequest {
     input: String,
     output: String,
     format: String,
+    master_colourspace: String,
     crf: Option<u32>,
     audio: Option<String>,
     kdm: Option<String>,
@@ -52,10 +54,13 @@ impl ExportRequest {
             .find(|(word, _)| *word == self.format)
             .map(|(_, format)| *format)
             .ok_or_else(|| format!("unknown export format '{}'", self.format))?;
+        let master_colourspace = postkit::colour::parse_colour_space(&self.master_colourspace)
+            .ok_or_else(|| format!("unknown colour space '{}'", self.master_colourspace))?;
         Ok(ExportConfig {
             input: PathBuf::from(self.input),
             output_path: PathBuf::from(self.output),
             format,
+            master_colourspace,
             quality_crf: self.crf.unwrap_or(DEFAULT_CRF),
             audio_mxf: optional_path(self.audio),
             kdm: optional_path(self.kdm),
@@ -124,6 +129,7 @@ mod tests {
             input: "/films/dcp".into(),
             output: "/exports/film.mov".into(),
             format: format.into(),
+            master_colourspace: "rec709".into(),
             crf: None,
             audio: None,
             kdm: None,
@@ -147,6 +153,23 @@ mod tests {
     fn an_unknown_format_word_is_refused_by_name() {
         let refused = request("avi").into_config().unwrap_err();
         assert!(refused.contains("'avi'"), "{refused}");
+    }
+
+    #[test]
+    fn the_colourspace_word_reaches_the_config() {
+        let bt1886 = ExportRequest {
+            master_colourspace: "rec1886".into(),
+            ..request("prores")
+        };
+        assert_eq!(
+            bt1886.into_config().unwrap().master_colourspace,
+            postkit::colour::ColourSpace::Rec1886
+        );
+        let unknown = ExportRequest {
+            master_colourspace: "srgb".into(),
+            ..request("prores")
+        };
+        assert!(unknown.into_config().unwrap_err().contains("'srgb'"));
     }
 
     #[test]

@@ -3157,6 +3157,7 @@ const EXPORT_FIELD_IDS = {
   input: "export-input",
   output: "export-output",
   format: "export-format",
+  masterColourspace: "export-colourspace",
   crf: "export-crf",
   audio: "export-audio",
   kdm: "export-kdm",
@@ -3220,7 +3221,7 @@ document.getElementById("export-browse-output")?.addEventListener("click", async
   const extensions = movieExtensions(format);
   const file = await save({
     defaultPath: `export.${extensions[0]}`,
-    filters: [{ name: "Movie", extensions }],
+    filters: [{ name: "Export", extensions }],
   });
   if (file) document.getElementById("export-output").value = withMovieExtension(file, format);
 });

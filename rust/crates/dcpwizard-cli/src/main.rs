@@ -1715,9 +1715,13 @@ enum Commands {
         /// Output file (or directory for image-sequence)
         #[arg(short, long)]
         output: String,
-        /// Format: prores, h264, h265, dnxhr, image-sequence
+        /// Format: prores, h264, h265, dnxhr, image-sequence, or wav for the sound alone
         #[arg(long, default_value = "h264")]
         format: String,
+        /// The master's colour space, as `create --source-colourspace` took it: rec709
+        /// (gamma 2.2) or rec1886 (BT.1886, gamma 2.4). The picture is exported in it.
+        #[arg(long, default_value = "rec709")]
+        colourspace: String,
         /// Quality CRF for h264/h265 (lower is better; default 18)
         #[arg(long, default_value = "18")]
         crf: u32,
@@ -6939,6 +6943,7 @@ fn run() {
             input,
             output,
             format,
+            colourspace,
             crf,
             audio,
             kdm,
@@ -6952,10 +6957,18 @@ fn run() {
                 "h265" | "hevc" | "x265" => ExportFormat::H265,
                 "dnxhr" | "dnxhd" => ExportFormat::DnxHr,
                 "image-sequence" | "images" | "png" => ExportFormat::ImageSequence,
+                "wav" => ExportFormat::Wav,
                 other => {
                     tracing::error!(
-                        "unknown export format '{other}'; use prores, h264, h265, dnxhr or image-sequence"
+                        "unknown export format '{other}'; use prores, h264, h265, dnxhr, image-sequence or wav"
                     );
+                    std::process::exit(1);
+                }
+            };
+            let colourspace = match postkit::colour::parse_colour_space(&colourspace) {
+                Some(space) => space,
+                None => {
+                    tracing::error!("unknown colour space '{colourspace}'; use rec709 or rec1886");
                     std::process::exit(1);
                 }
             };
@@ -6963,6 +6976,7 @@ fn run() {
                 input: PathBuf::from(input),
                 output_path: PathBuf::from(output),
                 format: fmt,
+                master_colourspace: colourspace,
                 quality_crf: crf,
                 audio_mxf: audio.map(PathBuf::from),
                 recipient_key: dcpwizard_core::preferences::recipient_key_or_preference(

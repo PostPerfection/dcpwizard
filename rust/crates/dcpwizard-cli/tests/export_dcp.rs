@@ -14,13 +14,8 @@ const FRAME_RATE: u32 = 24;
 const DURATION_SECONDS: f64 = 0.5;
 const FRAMES: u32 = 12;
 
-// how far the export may sit from the DCP picture it was made from, the only drift the export
-// itself owns: a matrix or transfer mistake moves a channel by 4 percent or more
-const PICTURE_TOLERANCE: f64 = 0.03;
-
-// the master to X'Y'Z' to J2K trip costs 3.9 percent per channel on this fixture before the
-// export runs at all, so the whole chain gets the wider bound
-const MASTER_TOLERANCE: f64 = 0.06;
+// measured at 1.1 percent at most, a missing 52.37/48 scale moves every channel by 4 percent
+const MASTER_TOLERANCE: f64 = 0.02;
 
 const SIXTEEN_BIT_PER_EIGHT_BIT: f64 = 257.0;
 
@@ -254,12 +249,6 @@ fn assert_prores_export_holds_the_fixture(output: &Path, what: &str) {
     let exported = mean_rgb(output);
     assert_colour_within(
         exported,
-        mean_rgb(&fixture.picture_mxf),
-        PICTURE_TOLERANCE,
-        &format!("{what} against the DCP picture"),
-    );
-    assert_colour_within(
-        exported,
         mean_rgb(&fixture.master),
         MASTER_TOLERANCE,
         &format!("{what} against the master"),
@@ -383,12 +372,6 @@ fn a_prores_export_holds_the_dcp_colour_and_pcm_audio() {
     let exported = mean_rgb(&output);
     assert_colour_within(
         exported,
-        mean_rgb(&fixture.picture_mxf),
-        PICTURE_TOLERANCE,
-        "the ProRes export against the DCP picture",
-    );
-    assert_colour_within(
-        exported,
         mean_rgb(&fixture.master),
         MASTER_TOLERANCE,
         "the ProRes export against the master",
@@ -417,12 +400,6 @@ fn an_h264_export_holds_the_dcp_colour_and_aac_audio() {
     let exported = mean_rgb(&output);
     assert_colour_within(
         exported,
-        mean_rgb(&fixture.picture_mxf),
-        PICTURE_TOLERANCE,
-        "the H.264 export against the DCP picture",
-    );
-    assert_colour_within(
-        exported,
         mean_rgb(&fixture.master),
         MASTER_TOLERANCE,
         "the H.264 export against the master",
@@ -445,12 +422,6 @@ fn an_h265_export_holds_the_dcp_colour_and_aac_audio() {
     assert_rec709_tags(&output);
 
     let exported = mean_rgb(&output);
-    assert_colour_within(
-        exported,
-        mean_rgb(&fixture.picture_mxf),
-        PICTURE_TOLERANCE,
-        "the H.265 export against the DCP picture",
-    );
     assert_colour_within(
         exported,
         mean_rgb(&fixture.master),
@@ -476,12 +447,6 @@ fn a_dnxhr_export_holds_the_dcp_colour_and_pcm_audio() {
     assert_rec709_tags(&output);
 
     let exported = mean_rgb(&output);
-    assert_colour_within(
-        exported,
-        mean_rgb(&fixture.picture_mxf),
-        PICTURE_TOLERANCE,
-        "the DNxHR export against the DCP picture",
-    );
     assert_colour_within(
         exported,
         mean_rgb(&fixture.master),
@@ -518,9 +483,9 @@ fn an_image_sequence_export_writes_a_readable_png_per_frame() {
     );
     assert_colour_within(
         mean_rgb(first),
-        mean_rgb(&fixture.picture_mxf),
-        PICTURE_TOLERANCE,
-        "the first still against the DCP picture",
+        mean_rgb(&fixture.master),
+        MASTER_TOLERANCE,
+        "the first still against the master",
     );
 }
 

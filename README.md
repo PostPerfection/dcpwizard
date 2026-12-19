@@ -55,7 +55,7 @@ Free and open-source alternative to easyDCP Creator+.
 - **CPU encoding** on all available cores. GPU encoding needs Grok's accelerator plugin, a commercial product sold separately, see [GPU builds](#gpu-builds)
 - **Video file import**, QuickTime (.mov), MP4, MXF, AVI, MKV
 - **Picture MXF import**: a JPEG 2000 picture MXF is accepted as the video, its codestreams are wrapped unchanged and the frame rate is its edit rate. Encrypted and stereoscopic picture MXFs are refused
-- **DCP export** via `export`: a DCP of any number of reels, written in reel order, encrypted with a KDM or KEYS.json or not, to ProRes, H.264, H.265, DNxHR or PNG. The JPEG 2000 decodes through grok and the decrypted picture stays in memory
+- **DCP export** via `export`: a DCP of any number of reels, written in reel order, encrypted with a KDM or KEYS.json or not, to ProRes, H.264, H.265, DNxHR or PNG, or its sound alone to WAV. The JPEG 2000 decodes through grok and the decrypted picture stays in memory. The picture is converted back to the master's Rec.709, at gamma 2.2 for `--colourspace rec709` (the default) or 2.4 for `rec1886`, the inverse of what `create` does with the same `--source-colourspace`
 - **DCP export in the GUI**: the Tools view runs the same export with the same KDM, recipient key and KEYS.json options, and shows a progress bar with frames and fps
 - **DCP re-encode** via `transcode-dcp`: an existing DCP's picture at another bandwidth, or fitted into another container with `--container` or `--container-dims`, keeping its aspect with black bars. Sound and timed text ship unchanged
 - **Video transcoding**, ProRes, H.264, H.265 and DNxHR are decoded by ffmpeg straight into the J2K encode
@@ -125,7 +125,7 @@ Free and open-source alternative to easyDCP Creator+.
 - **Timeline conform** from EDL (CMX 3600) / FCP7 XML (xmeml) / FCPX (fcpxml): parse, or with `--media-dir --output` resolve every reel to media and build a finished multi-reel DCP (per-reel encode + wrap + CPL assembly). The reel/asset plan (`conform_plan.json`) and conform manifest are kept as artifacts
 
 ### Export & Playback
-- **Export DCP** to ProRes, H.264, H.265, DNxHR, or image sequence
+- **Export DCP** to ProRes, H.264, H.265, DNxHR, image sequence, or WAV for the sound alone
 - **Frame extraction**, extract individual frames as images (thumbnails/preview)
 - **Frame-accurate preview**: DCP directories, CPLs, picture MXFs and J2K directories decode in process through Grok. The CPU worker pool sustains 2K playback. Stereoscopic J2K plays through Grok too. MP4, ProRes, image sequences and other sources play through glass2glass's g2g-player. An encrypted package or picture MXF asks for the KDM and the recipient private key, or the KEYS.json, then plays its decrypted picture and sound. The keys are reused for that path until the app closes
 
@@ -334,7 +334,7 @@ cargo build --release
 
 | Dependency | Purpose | Install |
 |-----------|---------|---------|
-| `ffmpeg` | Video transcoding and import. Needs ffmpeg 8+ with libzimg (`zscale`). | Linux: CI uses [BtbN n8.1 gpl](https://github.com/BtbN/FFmpeg-Builds/releases). macOS: **not Homebrew** — see the macOS install section (martin-riedl 9.0.1 arm64). Windows: BtbN n8.1 win64 gpl. |
+| `ffmpeg` | Video transcoding and import. Needs ffmpeg 8+ with libzimg (`zscale`). | Linux: CI uses [BtbN n9.1 gpl](https://github.com/BtbN/FFmpeg-Builds/releases). macOS: **not Homebrew** — see the macOS install section (martin-riedl 9.0.1 arm64). Windows: BtbN n9.1 win64 gpl. |
 
 ### Docker
 

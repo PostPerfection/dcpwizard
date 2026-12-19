@@ -5,17 +5,13 @@
 //! against the Rec.709 frame carrying the same scene linear instead, since both
 //! are D65 neutral at that luminance and must land on one X'Y'Z'.
 
+mod common;
+
 use std::path::Path;
-use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
 
-use dcpwizard_core::encode::{XyzRoute, xyz_route};
+use common::encode_solid;
+use dcpwizard_core::encode::xyz_route;
 use postkit::colour::ColourSpace;
-use postkit::grok_encoder::{self, CompressParams, RawFrame};
-
-const W: u32 = 48;
-const H: u32 = 48;
-const FPS: u32 = 24;
 
 /// The LogC3 code ARRI publishes for an 18% grey card at EI 800.
 const LOGC3_GREY_CODE: f64 = 0.391;
@@ -56,53 +52,6 @@ fn decode_first_pixel(j2c: &Path) -> [u16; 3] {
         *slot = component[0] as u16;
     }
     xyz
-}
-
-/// Encode one solid frame through `route`, exactly the two compressor fields the
-/// create handler sets, and return the codestream directory.
-fn encode_solid(rgb16: [u16; 3], route: XyzRoute, dir: &Path) -> std::path::PathBuf {
-    let mut data = Vec::with_capacity((W * H) as usize * 6);
-    for _ in 0..(W * H) {
-        for c in rgb16 {
-            data.extend_from_slice(&c.to_be_bytes());
-        }
-    }
-    let params = CompressParams {
-        edit_rate: postkit::encode::FrameRate::whole(FPS),
-        xyz_source_gamma: route.compressor_xyz_source_gamma(),
-        source_preparation: postkit::grok_encoder::SourcePreparation {
-            colour_transform: route.frame_transform().unwrap(),
-            ..Default::default()
-        },
-        ..CompressParams::default()
-    };
-    let cancel = Arc::new(AtomicBool::new(false));
-    grok_encoder::initialize(0);
-    let mut produced = false;
-    let result = grok_encoder::encode_pipeline(
-        dir,
-        &params,
-        1,
-        &cancel,
-        &Arc::new(grok_encoder::PhaseClocks::default()),
-        |_| {
-            if produced {
-                return None;
-            }
-            produced = true;
-            Some(RawFrame::Packed {
-                data: std::mem::take(&mut data),
-                width: W,
-                height: H,
-                precision: 16,
-                index: 0,
-                order: grok_encoder::SampleOrder::Big,
-            })
-        },
-        |_p| {},
-    );
-    assert!(result.success, "encode failed: {}", result.error);
-    dir.join("frame_00000000.j2c")
 }
 
 #[test]

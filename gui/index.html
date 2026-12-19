@@ -1377,8 +1377,17 @@
                     <option value="h265">H.265</option>
                     <option value="dnxhr">DNxHR</option>
                     <option value="image-sequence">PNG sequence</option>
+                    <option value="wav">WAV (sound only)</option>
                   </select>
                 </div>
+                <div class="prop-field">
+                  <label for="export-colourspace">Master colour space</label>
+                  <select id="export-colourspace">
+                    <option value="rec709">Rec. 709, gamma 2.2</option>
+                    <option value="rec1886">Rec. 709, BT.1886 gamma 2.4</option>
+                  </select>
+                </div>
+                <p class="field-hint">The space the DCP's master was in, as Source colour space took it when the DCP was built. A DCP does not record it.</p>
                 <div class="prop-field" id="export-crf-field" hidden>
                   <label>CRF</label>
                   <input type="number" id="export-crf" value="18" min="0" max="51">

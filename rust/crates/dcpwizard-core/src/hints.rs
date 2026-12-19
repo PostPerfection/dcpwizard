@@ -33,6 +33,7 @@ const FONT_SIGNATURE_BYTES: u64 = 4;
 const FEWEST_PACKAGED_CHANNELS: u32 = 6;
 /// The widest count --audio-channels takes.
 const MOST_PACKAGED_CHANNELS: u32 = 16;
+const STEREO_CHANNELS: u32 = 2;
 
 /// The two container ratios every projector masks to.
 const FLAT_RATIO: f64 = 1.85;
@@ -75,6 +76,7 @@ pub struct HintFacts {
     /// Channels the sound track is packaged with, after any map, upmix and the
     /// wrap's own padding.
     pub packaged_channels: Option<u32>,
+    pub content_channels: Option<u32>,
     pub upmix: bool,
     /// Whether the composition carries sound at all, measured or not.
     pub has_audio: bool,
@@ -107,6 +109,7 @@ fn hints_from(facts: &HintFacts) -> Vec<Hint> {
     let mut hints = Vec::new();
     hints.extend(interop_hint(facts));
     hints.extend(sound_channel_hints(facts));
+    hints.extend(stereo_content_hint(facts));
     hints.extend(upmix_hint(facts));
     hints.extend(container_hints(facts));
     hints.extend(video_bit_rate_hint(facts));
@@ -160,6 +163,16 @@ fn sound_channel_hints(facts: &HintFacts) -> Vec<Hint> {
             .map(server_compatibility_hint),
     );
     hints
+}
+
+fn stereo_content_hint(facts: &HintFacts) -> Option<Hint> {
+    (facts.content_channels == Some(STEREO_CHANNELS)).then(|| Hint {
+        text: "The sound is stereo, so only Left and Right carry it and the centre speaker \
+               stays silent. A cinema plays dialogue from the centre. --upmix spreads the \
+               stereo over 5.1, and --audio-map 1:L,2:R,1:C@-6,2:C@-6 feeds both \
+               channels into the centre as well."
+            .to_string(),
+    })
 }
 
 fn upmix_hint(facts: &HintFacts) -> Option<Hint> {
@@ -446,6 +459,7 @@ fn probe_hint_facts(plan: &CreatePlan) -> HintFacts {
             .map(|picture| picture.raster)
             .or(plan.geometry.forced_raster),
         packaged_channels: packaged_channels(plan),
+        content_channels: crate::preflight::content_channels(plan),
         upmix: plan.upmix,
         has_audio: plan.audio.is_some()
             || !plan.channel_files.is_empty()
@@ -714,6 +728,23 @@ mod tests {
         };
         assert!(mentions(&upmixed, "upmix is in use"));
         assert!(!mentions(&facts(), "upmix is in use"));
+    }
+
+    #[test]
+    fn stereo_content_is_hinted_and_wider_content_is_not() {
+        let stereo_in_eight = HintFacts {
+            content_channels: Some(2),
+            packaged_channels: Some(8),
+            ..facts()
+        };
+        assert!(mentions(&stereo_in_eight, "centre speaker"));
+        let upmixed = HintFacts {
+            content_channels: Some(6),
+            packaged_channels: Some(16),
+            upmix: true,
+            ..facts()
+        };
+        assert!(!mentions(&upmixed, "centre speaker"));
     }
 
     #[test]

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Added
+- **`export --format wav` writes a DCP's sound alone**: every reel's sound, decrypted with a KDM or KEYS.json when it is encrypted, joined in reel order into one 24-bit WAV with the DCP's channels. The GUI's export Format select has WAV (sound only).
+- **A stereo sound gets a hint**: when the sound fills two channels after any map or upmix, a hint before the build says the centre speaker stays silent and names `--upmix` and the `--audio-map 1:L,2:R,1:C@-6,2:C@-6` feed to the centre.
+
+### Fixed
+- **Exported pictures had DCI white at 96%**: ffmpeg's X'Y'Z' conversion leaves out the 52.37/48 scale, so 48 cd/m² white came out at 0.961 of full scale and mid grey about 0.13 stop dark. Export now converts each frame with postkit's `XyzToRec709`, the inverse of the encode `create` runs, so a DCP exports back to its master within 0.001 in linear light. `export --colourspace` names the master's space as `create --source-colourspace` took it, `rec709` (gamma 2.2, the default) or `rec1886` (BT.1886, gamma 2.4), since a DCP does not record it. The GUI's export panel has a Master colour space select.
+
 ## [1.10.0] - 2026-12-19
 
 ### Added
