@@ -1,3 +1,4 @@
+use postkit::colour::ColourSpace;
 use serde::Serialize;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -61,6 +62,24 @@ pub fn declared_colourspace(primaries: &str, matrix: &str, transfer: &str) -> De
     }
 }
 
+// no tag tells a BT.1886 grade from a gamma 2.2 one, so a bt709 tag agrees with both
+fn as_tags_name_it(space: ColourSpace) -> ColourSpace {
+    match space {
+        ColourSpace::Rec1886 => ColourSpace::Rec709,
+        other => other,
+    }
+}
+
+pub fn tagged_spelling_contradicting(
+    declared: &DeclaredColourspace,
+    converted_as: ColourSpace,
+) -> Option<&'static str> {
+    let spelling = declared.source_colourspace?;
+    let tagged = crate::encode::parse_source_colourspace(spelling)
+        .expect("every declared spelling parses as a source colour space");
+    (as_tags_name_it(tagged) != as_tags_name_it(converted_as)).then_some(spelling)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -106,6 +125,45 @@ mod tests {
         let declared = declared_colourspace("unknown", "unspecified", "");
         assert_eq!(declared.source_colourspace, None);
         assert_eq!(declared.label, COLOUR_NOT_DECLARED);
+    }
+
+    #[test]
+    fn a_bt2020_clip_converted_as_rec709_contradicts_its_tags() {
+        let declared = declared_colourspace("bt2020", "bt2020nc", "bt2020-10");
+        assert_eq!(
+            tagged_spelling_contradicting(&declared, ColourSpace::Rec709),
+            Some("rec2020")
+        );
+        assert_eq!(
+            tagged_spelling_contradicting(&declared, ColourSpace::Rec2020),
+            None
+        );
+    }
+
+    #[test]
+    fn a_bt709_clip_agrees_with_either_gamma() {
+        let declared = declared_colourspace("bt709", "bt709", "bt709");
+        assert_eq!(
+            tagged_spelling_contradicting(&declared, ColourSpace::Rec709),
+            None
+        );
+        assert_eq!(
+            tagged_spelling_contradicting(&declared, ColourSpace::Rec1886),
+            None
+        );
+        assert_eq!(
+            tagged_spelling_contradicting(&declared, ColourSpace::Xyz),
+            Some("rec709")
+        );
+    }
+
+    #[test]
+    fn an_untagged_clip_contradicts_nothing() {
+        let declared = declared_colourspace("unknown", "unknown", "unknown");
+        assert_eq!(
+            tagged_spelling_contradicting(&declared, ColourSpace::Rec2020),
+            None
+        );
     }
 
     #[test]

@@ -311,7 +311,7 @@
     <h3>From a terminal</h3>
 <pre>dcpwizard create --title "My Film" --video movie.mov --output ./dcp \
   --source-colourspace rec1886</pre>
-    <p>Without <code>--source-colourspace</code>, the space comes from the video's colour tags as in the app, and the log names the tag it used. The values are <code>rec709</code>, <code>rec1886</code>, <code>xyz</code>, <code>p3</code>, <code>p3d65</code>, <code>rec2020</code> and <code>logc</code>.</p>
+    <p>Without <code>--source-colourspace</code>, the space comes from the video's colour tags as in the app, and the log names the tag it used. When the space you pick contradicts the tags, in the app or with the flag, a hint before the build names the space the tags give. A BT.709 tag agrees with both gammas. The values are <code>rec709</code>, <code>rec1886</code>, <code>xyz</code>, <code>p3</code>, <code>p3d65</code>, <code>rec2020</code> and <code>logc</code>.</p>
 
     <h2 id="presets">Saved presets</h2>
     <h3>In the app</h3>

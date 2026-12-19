@@ -18,6 +18,9 @@ use postkit::hints::{
 };
 use postkit::subtitle_formats::{StyledCue, VAlign};
 
+use crate::declared_colourspace::{
+    DeclaredColourspace, declared_colourspace, tagged_spelling_contradicting,
+};
 use crate::preflight::{CreatePlan, PictureKind};
 use crate::{ContentType, Standard};
 
@@ -86,6 +89,13 @@ pub struct HintFacts {
     pub reel_frames: Vec<u64>,
     pub output_folder_name: Option<String>,
     pub packaged_subtitle_font: Option<PathBuf>,
+    pub colour_tags: Option<ColourTags>,
+}
+
+#[derive(Debug, Clone)]
+pub struct ColourTags {
+    pub declared: DeclaredColourspace,
+    pub converted_as: postkit::colour::ColourSpace,
 }
 
 /// Every hint the job raises, probing the source for the numbers it needs.
@@ -108,6 +118,7 @@ fn hints_from(facts: &HintFacts) -> Vec<Hint> {
     hints.extend(subtitle_font_hint(facts));
     hints.extend(source_rate_hint(facts));
     hints.extend(pull_up_hint(facts));
+    hints.extend(colour_tag_hint(facts));
     hints.extend(audio_level_hint(&facts.audio));
     hints.extend(audio_language_hint(
         facts.has_audio,
@@ -268,6 +279,19 @@ fn source_rate_hint(facts: &HintFacts) -> Option<Hint> {
             "The source runs at {source_fps:.3} fps and the DCP at {} fps, so the sound plays \
              back at a noticeably wrong pitch. Pick a DCP rate closer to the source.",
             facts.fps
+        ),
+    })
+}
+
+fn colour_tag_hint(facts: &HintFacts) -> Option<Hint> {
+    let tags = facts.colour_tags.as_ref()?;
+    let spelling = tagged_spelling_contradicting(&tags.declared, tags.converted_as)?;
+    Some(Hint {
+        text: format!(
+            "The source's colour tags ({}) name {spelling}, but the picture is converted as \
+             another colour space. If the tags are right, set Source colour space to {spelling} \
+             or pass --source-colourspace {spelling}.",
+            tags.declared.label
         ),
     })
 }
@@ -447,6 +471,21 @@ fn probe_hint_facts(plan: &CreatePlan) -> HintFacts {
             .file_name()
             .map(|name| name.to_string_lossy().into_owned()),
         packaged_subtitle_font: plan.subtitle_font.clone(),
+        // an HDR option decides the conversion from the grade, not from these tags
+        colour_tags: source
+            .filter(|_| {
+                !plan.hdr_dci
+                    && !plan.allow_generic_hdr_tonemap
+                    && plan.source_colour.decode_lut().is_none()
+            })
+            .map(|info| ColourTags {
+                declared: declared_colourspace(
+                    &info.color_primaries,
+                    &info.color_space,
+                    &info.color_transfer,
+                ),
+                converted_as: plan.source_colourspace,
+            }),
     }
 }
 
@@ -589,6 +628,27 @@ mod tests {
 
     fn mentions(facts: &HintFacts, needle: &str) -> bool {
         texts(facts).iter().any(|text| text.contains(needle))
+    }
+
+    #[test]
+    fn a_conversion_the_colour_tags_contradict_is_hinted() {
+        let tagged = |converted_as| HintFacts {
+            colour_tags: Some(ColourTags {
+                declared: declared_colourspace("bt2020", "bt2020nc", "bt2020-10"),
+                converted_as,
+            }),
+            ..facts()
+        };
+        let contradicted = tagged(postkit::colour::ColourSpace::Rec709);
+        assert!(
+            mentions(&contradicted, "--source-colourspace rec2020"),
+            "{:?}",
+            texts(&contradicted)
+        );
+        assert!(!mentions(
+            &tagged(postkit::colour::ColourSpace::Rec2020),
+            "colour tags"
+        ));
     }
 
     #[test]
