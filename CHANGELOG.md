@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## [1.10.0] - 2026-12-19
+
 ### Added
 - **`--source-colourspace rec1886`**: Rec.709 graded on a BT.1886 display, linearised with gamma 2.4 like DCP-o-matic's Rec. 1886 preset, where `rec709` uses 2.2 like its Rec. 709 preset. grok's own X'Y'Z' transform runs it, on the GPU too. The GUI's Source colour space select has it as Rec. 709, BT.1886 gamma 2.4, and the hint under the probed fields says the tags never give the gamma. The manual has a Source colour space section.
 - **`create` reads the source's colour tags**: without `--source-colourspace`, the space comes from the source's primaries, matrix or transfer tag, as the GUI's probe already filled the field, and the log names the tag. An untagged source stays `rec709`. With an HDR flag the tags are not read, as before. When `--source-colourspace` or the GUI's Source colour space names a space the tags contradict, such as `rec709` for a BT.2020 tagged file, a hint before the build names the tagged space. A bt709 tag agrees with both `rec709` and `rec1886`.
