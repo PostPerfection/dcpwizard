@@ -109,6 +109,7 @@
         <li><a href="#properties">Properties</a></li>
         <li><a href="#sound">Sound</a></li>
         <li><a href="#picture-placement">Picture size and position</a></li>
+        <li><a href="#colour">Source colour space</a></li>
         <li><a href="#presets">Saved presets</a></li>
         <li><a href="#encrypt">Encrypt it</a></li>
         <li><a href="#kdm">Make a KDM</a></li>
@@ -205,7 +206,7 @@
     <ul>
         <li>DCP: Title, Use ISDCF name, Content Kind, Standard and Delivery profile.</li>
         <li>Output: the folder the DCP goes in.</li>
-        <li>Picture: Resolution, Preview in container, Frame Rate, Bandwidth, Quality and Source colour space.</li>
+        <li>Picture: Resolution, Preview in container, Frame Rate, Bandwidth, Quality and Source colour space. See <a href="#colour">Source colour space</a>.</li>
         <li>Source Picture: crop, auto-crop, deinterlace, denoise, rotate, flip, scale and offset. See <a href="#picture-placement">Picture size and position</a>.</li>
         <li>Audio: see <a href="#sound">Sound</a>.</li>
         <li>Naming and metadata: the parts of the ISDCF name, the audio language, the ratings and the mastering details.</li>
@@ -295,6 +296,21 @@
     <h3>From a terminal</h3>
 <pre>dcpwizard create --title "My Film" --video movie.mov --output ./dcp \
   --picture-scale 90 --picture-offset 0,-20</pre>
+
+    <h2 id="colour">Source colour space</h2>
+    <p>Source colour space tells the build how the source was graded, so it can convert the picture to the X'Y'Z' a projector expects.</p>
+    <ul>
+        <li>Rec. 709, gamma 2.2 is the same conversion as DCP-o-matic's Rec. 709 preset.</li>
+        <li>Rec. 709, BT.1886 gamma 2.4 is the same conversion as DCP-o-matic's Rec. 1886 preset. Pick it for a grade made on a BT.1886 monitor, which most HD grading monitors are. Gamma 2.2 shows such a grade with lifted shadows.</li>
+        <li>X'Y'Z' is for a source that is already converted.</li>
+        <li>DCI-P3, Rec. 2020 and ARRI LogC3 are converted from those spaces.</li>
+    </ul>
+    <h3>In the app</h3>
+    <p>When you import the first video, Source colour space is set from the video's colour tags, with a dashed blue edge. A video tagged BT.709 or with no tags gets Rec. 709, gamma 2.2. No tag says whether a grade is gamma 2.2 or 2.4, so pick Rec. 709, BT.1886 gamma 2.4 yourself for a BT.1886 grade.</p>
+    <h3>From a terminal</h3>
+<pre>dcpwizard create --title "My Film" --video movie.mov --output ./dcp \
+  --source-colourspace rec1886</pre>
+    <p>Without <code>--source-colourspace</code>, the space comes from the video's colour tags as in the app, and the log names the tag it used. The values are <code>rec709</code>, <code>rec1886</code>, <code>xyz</code>, <code>p3</code>, <code>p3d65</code>, <code>rec2020</code> and <code>logc</code>.</p>
 
     <h2 id="presets">Saved presets</h2>
     <h3>In the app</h3>

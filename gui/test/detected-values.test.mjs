@@ -25,6 +25,7 @@ test("the colour space the tags declare fills the field and its tag goes in the 
   const values = detected({}, { sourceColourspace: "rec2020", label: "bt2020" });
   assert.equal(values.sourceColourspace, "rec2020");
   assert.ok(values.hint.includes("bt2020"), values.hint);
+  assert.ok(!values.hint.includes("gamma"), values.hint);
 });
 
 test("a clip with no colour tags leaves the colour space alone and says so", () => {
@@ -45,14 +46,14 @@ test("a whole frame rate picks its option and an NTSC rate picks the rate it is 
 test("the hint lists size, rate, colour and bit rate", () => {
   assert.equal(
     detectedValues(HD_PRORES, FRAMERATE_OPTIONS, REC709).hint,
-    "From the source: 1920x1080, 23.976 fps, bt709, 179 Mbit/s. A dashed blue edge marks each field it filled. Edit any field to override.",
+    "From the source: 1920x1080, 23.976 fps, bt709, 179 Mbit/s. A dashed blue edge marks each field it filled. Edit any field to override. The tags never give the gamma, so pick Rec. 709, BT.1886 gamma 2.4 for a grade made on a BT.1886 monitor.",
   );
 });
 
 test("the hint leaves out a bit rate the source does not carry", () => {
   assert.equal(
     detected({ colorSpace: "bt709", bitRate: null }).hint,
-    "From the source: 1920x1080, 24 fps, bt709. A dashed blue edge marks each field it filled. Edit any field to override.",
+    "From the source: 1920x1080, 24 fps, bt709. A dashed blue edge marks each field it filled. Edit any field to override. The tags never give the gamma, so pick Rec. 709, BT.1886 gamma 2.4 for a grade made on a BT.1886 monitor.",
   );
 });
 
