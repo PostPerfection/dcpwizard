@@ -58,7 +58,7 @@ fn encode(
     let params = CompressParams {
         compression_ratio: 10.0,
         edit_rate: postkit::encode::FrameRate::whole(FPS),
-        apply_xyz_transform: true,
+        xyz_source_gamma: Some(postkit::colour::REC709_GAMMA),
         ..CompressParams::default()
     };
     grok_encoder::initialize(0);

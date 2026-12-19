@@ -33,7 +33,7 @@ Free and open-source alternative to easyDCP Creator+.
 - **Trim** via `create --trim-start <dur> --trim-end <dur>` (same syntax), cutting the source before any padding; picture, sound and subtitles move together
 - **Still images** via `create --video <image> --still-length <dur>`. Set `--video-fade-in` and `--video-fade-out` in seconds to fade from and to black within the hold
 - **Timelines** via `create --timeline <file>`: clips placed at their own start frames, each cut to its own in and out point with its own sound and subtitle, fitted onto one raster and joined into one package with a reel at each reel start. Clips on higher layers composite over the base layer with their alpha and opacity, and a gap in the base layer is black and silent. See [Timeline file](#timeline-file)
-- **Source colour space** via `create --source-colourspace rec709|p3|rec2020|xyz|logc` (default `rec709`), declaring what the source carries; P3, Rec.2020 and ARRI LogC3 are converted to X'Y'Z' during the encode
+- **Source colour space** via `create --source-colourspace rec709|rec1886|p3|rec2020|xyz|logc`, declaring what the source carries, or read from the source's colour tags when the flag is left out (`rec709` for an untagged source). `rec709` linearises with gamma 2.2 like DCP-o-matic's Rec. 709 preset and `rec1886` with gamma 2.4 like its Rec. 1886 preset. P3, Rec.2020 and ARRI LogC3 are converted to X'Y'Z' during the encode
 - **Input decode range** override via `create --input-range full|legal`, correcting wrong or absent source range flags
 - **Picture bandwidth** via `--video-bit-rate`, held to the DCI cap of 250 Mbit/s (1,302,083 bytes a frame at 24 fps), 450 Mbit/s with `--hdr-dci`
 - **CPL / PKL / ASSETMAP / VOLINDEX** generation

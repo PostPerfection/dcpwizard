@@ -1137,7 +1137,9 @@ fn job_config_of(id: u64, mut request: SubmitRequest) -> Result<JobConfig, Strin
     }
 
     let source_colourspace = dcpwizard_core::encode::parse_source_colourspace(
-        source_colourspace.as_deref().unwrap_or("rec709"),
+        source_colourspace
+            .as_deref()
+            .unwrap_or(dcpwizard_core::encode::DEFAULT_SOURCE_COLOURSPACE),
     )?;
     let xyz_route = dcpwizard_core::encode::xyz_route(source_colourspace)?;
     // a J2K directory is picture that is already encoded: no transform runs
@@ -1332,11 +1334,12 @@ fn job_config_of(id: u64, mut request: SubmitRequest) -> Result<JobConfig, Strin
     // the source colour space and the HDR options both answer "does the encoder
     // run its X'Y'Z' transform?", so only one of them may.
     let source_colour = match (
+        hdr_source_colour.compressor_xyz_source_gamma().is_some(),
         xyz_route.compressor_transform(),
-        hdr_source_colour.applies_xyz_transform(),
     ) {
-        (true, _) => hdr_source_colour,
-        (false, true) => xyz_route.source_colour(),
+        // no HDR option is set, so the source colour space decides
+        (true, _) => xyz_route.source_colour(),
+        (false, true) => hdr_source_colour,
         (false, false) => {
             return Err(
                 "The source colour space and the HDR options both decide the encoder's colour transform: set one or the other".into(),
@@ -2046,6 +2049,20 @@ enum MappedSound {
     Wav(String),
     ChannelSet(Vec<String>),
     Embedded(String),
+}
+
+#[tauri::command]
+pub fn declared_source_colourspace(
+    primaries: Option<String>,
+    matrix: Option<String>,
+    transfer: Option<String>,
+) -> dcpwizard_core::declared_colourspace::DeclaredColourspace {
+    // ffprobe's JSON leaves out a tag the stream does not carry
+    dcpwizard_core::declared_colourspace::declared_colourspace(
+        primaries.as_deref().unwrap_or_default(),
+        matrix.as_deref().unwrap_or_default(),
+        transfer.as_deref().unwrap_or_default(),
+    )
 }
 
 /// The rows a channel set, an interleaved WAV or a picture's own sound gives the
@@ -2899,15 +2916,10 @@ fn plan_hdr_source(
     allow_generic_tonemap: bool,
 ) -> Result<HdrSourceStep, String> {
     use postkit::dolby_vision::HdrType;
-    use postkit::encode::SourceColour;
 
     // a wide-gamut source is display RGB too, so an HDR file labelled that way
     // still has to name how it reaches DCI
-    let display_rgb = matches!(
-        source_colour,
-        SourceColour::DisplayRgb | SourceColour::DisplayRgbIn(_)
-    );
-    if hdr_type == HdrType::Sdr || !display_rgb {
+    if hdr_type == HdrType::Sdr || !source_colour.is_display_rgb() {
         return Ok(HdrSourceStep::EncodeDirectly);
     }
     if allow_generic_tonemap {
@@ -3243,7 +3255,7 @@ fn encode_still(
             width: picture.encode_width,
             height: picture.encode_height,
             filters: &picture.plan.filters,
-            apply_xyz_transform: route.compressor_transform(),
+            xyz_source_gamma: route.compressor_xyz_source_gamma(),
             rsiz: postkit::encode::default_rsiz(),
             encode_threads,
             colour_transform: route.frame_transform()?,
@@ -7185,6 +7197,7 @@ mod tests {
             HdrSourceStep::TonemapToSdr
         );
         assert!(plan_hdr_source(HdrType::Hdr10, &SourceColour::DisplayRgb, false).is_err());
+        assert!(plan_hdr_source(HdrType::Hdr10, &SourceColour::DisplayRgbBt1886, false).is_err());
         // a P3 source is display RGB, so an HDR file labelled P3 must still say
         // how it reaches DCI instead of being matrixed straight through
         assert!(plan_hdr_source(

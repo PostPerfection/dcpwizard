@@ -1516,7 +1516,12 @@ function probeMayFillField(key, element) {
 
 async function showDetectedValues(info) {
   const framerateOptions = [...document.getElementById("prop-framerate").options].map((option) => option.value);
-  const detected = detectedValues(info, framerateOptions);
+  const colour = await invoke("declared_source_colourspace", {
+    primaries: info.colorPrimaries ?? null,
+    matrix: info.colorSpace ?? null,
+    transfer: info.colorTransfer ?? null,
+  });
+  const detected = detectedValues(info, framerateOptions, colour);
   for (const [key, elementId] of DETECTED_FIELDS) {
     const element = document.getElementById(elementId);
     if (!probeMayFillField(key, element)) continue;

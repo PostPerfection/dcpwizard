@@ -701,12 +701,17 @@ struct CreateHdr {
 /// keep, and how long to hold a still. Boxed into the Create variant.
 #[derive(Args)]
 struct CreateSourceOpts {
-    /// Colour space the source carries: rec709 (default), xyz, p3, p3d65, rec2020 or
-    /// logc, all of which the encode lands on X'Y'Z' itself. aces and acescg are
-    /// scene-referred and refused: convert those first with `dcpwizard colour
-    /// --target xyz --lut <LUT>` and then pass xyz.
-    #[arg(long, default_value = "rec709")]
-    source_colourspace: String,
+    /// Colour space the source carries: rec709 (Rec.709 linearised with gamma
+    /// 2.2, like DCP-o-matic's Rec. 709 preset), rec1886 (Rec.709 graded on a
+    /// BT.1886 display, gamma 2.4), xyz, p3, p3d65, rec2020 or logc, all of which
+    /// the encode lands on X'Y'Z' itself. Without it, the source's colour tags
+    /// pick the space, and an untagged source or one given an HDR flag gets
+    /// rec709. No tag tells gamma 2.2 from 2.4, so pass rec1886 for a BT.1886
+    /// grade.
+    /// aces and acescg are scene-referred and refused: convert those first with
+    /// `dcpwizard colour --target xyz --lut <LUT>` and then pass xyz.
+    #[arg(long)]
+    source_colourspace: Option<String>,
     /// Trim this much off the head of the source before encoding. Duration with
     /// a unit: frames (48f) or seconds (2s). Trim runs before padding, so
     /// `--trim-start 2s --pad-head 1s` drops two seconds and then prepends one.
@@ -3287,6 +3292,23 @@ fn finish_kept_audio(
 /// The picture MXF is wrapped with TransferCharacteristic=ST 2084 in create_dcp;
 /// this only rejects an unusable request up front. `hdr_dcdm_source` says the
 /// master's own grade was read, which is the third path to PQ.
+fn declared_source_colourspace(video: &Path) -> String {
+    let tags = postkit::probe::probe_pixel_format(video);
+    let declared = dcpwizard_core::declared_colourspace::declared_colourspace(
+        &tags.color_primaries,
+        &tags.color_space,
+        &tags.color_transfer,
+    );
+    let spelling = declared
+        .source_colourspace
+        .unwrap_or(dcpwizard_core::encode::DEFAULT_SOURCE_COLOURSPACE);
+    tracing::info!(
+        "source colour space {spelling} from the source's tags ({}), --source-colourspace overrides it",
+        declared.label
+    );
+    spelling.to_string()
+}
+
 fn validate_hdr_dci(
     refusals: &mut Refusals,
     hdr_to_dci_lut: &Option<String>,
@@ -3917,7 +3939,7 @@ fn trailer_to_dcp(
     let params = CompressParams {
         compression_ratio: 10.0,
         edit_rate: postkit::encode::FrameRate::whole(fps),
-        apply_xyz_transform: true,
+        xyz_source_gamma: Some(postkit::colour::REC709_GAMMA),
         encode_threads,
         ..CompressParams::default()
     };
@@ -4511,21 +4533,6 @@ fn run() {
                 fade_out_seconds: audio_fade_out,
             };
             let content_type = refusals.take(resolve_content_type(content_type.as_deref()));
-            // source colour space, and the HDR flags that decide the encoder
-            // transform themselves: two answers to one question, so refuse both.
-            let source_space = refusals.take(dcpwizard_core::encode::parse_source_colourspace(
-                &source_colourspace,
-            ));
-            let xyz_route = source_space
-                .and_then(|space| refusals.take(dcpwizard_core::encode::xyz_route(space)));
-            if xyz_route.is_some_and(|route| !route.compressor_transform())
-                && (hdr_dci || hdr_to_dci_lut.is_some() || allow_generic_hdr_tonemap)
-            {
-                refusals.messages.push(format!(
-                    "--source-colourspace {source_colourspace} and the HDR source flags both decide \
-                     the encoder's colour transform: pass one or the other"
-                ));
-            }
             let parsed_luminance = refusals.take(
                 luminance
                     .as_deref()
@@ -4544,6 +4551,28 @@ fn run() {
                     PathBuf::from(video.expect("clap requires --video without --timeline"))
                 }
             };
+            let hdr_source_flags = hdr_dci || hdr_to_dci_lut.is_some() || allow_generic_hdr_tonemap;
+            let source_colourspace = match source_colourspace {
+                Some(spelling) => spelling,
+                // the HDR flags read the master's own tags
+                None if hdr_source_flags => {
+                    dcpwizard_core::encode::DEFAULT_SOURCE_COLOURSPACE.to_string()
+                }
+                None => declared_source_colourspace(&video_path),
+            };
+            // source colour space, and the HDR flags that decide the encoder
+            // transform themselves: two answers to one question, so refuse both.
+            let source_space = refusals.take(dcpwizard_core::encode::parse_source_colourspace(
+                &source_colourspace,
+            ));
+            let xyz_route = source_space
+                .and_then(|space| refusals.take(dcpwizard_core::encode::xyz_route(space)));
+            if xyz_route.is_some_and(|route| !route.compressor_transform()) && hdr_source_flags {
+                refusals.messages.push(format!(
+                    "--source-colourspace {source_colourspace} and the HDR source flags both decide \
+                     the encoder's colour transform: pass one or the other"
+                ));
+            }
             let std_val = if standard == "interop" {
                 dcpwizard_core::Standard::Interop
             } else {
@@ -5389,7 +5418,11 @@ fn run() {
                     codestream_byte_cap: Some(codestream_byte_cap),
                     edit_rate: postkit::encode::FrameRate::whole(fps),
                     // grok converts only what nothing else has converted
-                    apply_xyz_transform: !content_already_xyz && frame_transform.is_none(),
+                    xyz_source_gamma: if content_already_xyz || frame_transform.is_some() {
+                        None
+                    } else {
+                        xyz_route.compressor_xyz_source_gamma()
+                    },
                     source_preparation: postkit::grok_encoder::SourcePreparation {
                         subtitle_burn: build_subtitle_burn(postkit::encode::FrameRate::whole(fps)),
                         watermark: build_watermark(postkit::encode::FrameRate::whole(fps)),
@@ -5967,7 +6000,7 @@ fn run() {
                             width,
                             height,
                             filters: &still_filters,
-                            apply_xyz_transform: xyz_route.compressor_transform(),
+                            xyz_source_gamma: xyz_route.compressor_xyz_source_gamma(),
                             rsiz: postkit::encode::default_rsiz(),
                             encode_threads,
                             colour_transform,

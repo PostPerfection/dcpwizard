@@ -122,7 +122,10 @@ fn eyes_sharing_the_track(stereoscopic: bool) -> f64 {
     if stereoscopic { STEREOSCOPIC_EYES } else { 1.0 }
 }
 
-pub const COLOUR_SPACE_NAMES: &str = "rec709, p3, p3-d65, xyz, rec2020, aces, acescg or logc";
+pub const DEFAULT_SOURCE_COLOURSPACE: &str = "rec709";
+
+pub const COLOUR_SPACE_NAMES: &str =
+    "rec709, rec1886, p3, p3-d65, xyz, rec2020, aces, acescg or logc";
 
 /// Parse a `--source-colourspace` value into postkit's [`ColourSpace`].
 ///
@@ -139,8 +142,10 @@ pub fn parse_source_colourspace(spec: &str) -> Result<postkit::colour::ColourSpa
 /// How a source carrying `space` reaches DCI X'Y'Z' inside the encode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum XyzRoute {
-    /// the compressor runs its own Rec.709 RGB to X'Y'Z' transform
+    /// the compressor runs its own Rec.709 RGB to X'Y'Z' transform with gamma 2.2
     CompressorTransform,
+    // the compressor's own transform with the BT.1886 gamma 2.4
+    CompressorTransformBt1886,
     /// postkit converts every frame with this space's matrix, and the
     /// compressor's own transform stays off
     FrameTransform(postkit::colour::ColourSpace),
@@ -150,7 +155,7 @@ pub enum XyzRoute {
 
 /// The route a source carrying `space` takes to X'Y'Z' inside the encode.
 ///
-/// Rec.709 is the compressor's own transform, X'Y'Z' is already there, and P3,
+/// Rec.709 and Rec.1886 are the compressor's own transform, X'Y'Z' is already there, and P3,
 /// P3-D65, Rec.2020 and LogC go through postkit's own per-frame transform: that space's
 /// curve, its matrix, and the compressor's transform off. ACES and ACEScg are
 /// refused: they are scene-referred, so no matrix reaches X'Y'Z' from them and
@@ -159,6 +164,7 @@ pub fn xyz_route(space: postkit::colour::ColourSpace) -> Result<XyzRoute, String
     use postkit::colour::ColourSpace;
     match space {
         ColourSpace::Rec709 => Ok(XyzRoute::CompressorTransform),
+        ColourSpace::Rec1886 => Ok(XyzRoute::CompressorTransformBt1886),
         ColourSpace::Xyz => Ok(XyzRoute::AlreadyXyz),
         ColourSpace::P3 | ColourSpace::P3D65 | ColourSpace::Rec2020 | ColourSpace::LogC => {
             Ok(XyzRoute::FrameTransform(space))
@@ -175,7 +181,11 @@ pub fn xyz_route(space: postkit::colour::ColourSpace) -> Result<XyzRoute, String
 impl XyzRoute {
     /// Whether the compressor runs its own X'Y'Z' transform.
     pub fn compressor_transform(self) -> bool {
-        matches!(self, XyzRoute::CompressorTransform)
+        self.compressor_xyz_source_gamma().is_some()
+    }
+
+    pub fn compressor_xyz_source_gamma(self) -> Option<f32> {
+        self.source_colour().compressor_xyz_source_gamma()
     }
 
     /// postkit's per-frame transform, built once for a whole encode.
@@ -190,6 +200,7 @@ impl XyzRoute {
         use postkit::encode::SourceColour;
         match self {
             XyzRoute::CompressorTransform => SourceColour::DisplayRgb,
+            XyzRoute::CompressorTransformBt1886 => SourceColour::DisplayRgbBt1886,
             XyzRoute::FrameTransform(space) => SourceColour::DisplayRgbIn(space),
             // postkit spells "compress untransformed" AlreadyPq; an X'Y'Z'
             // source is that same route without the PQ label
@@ -212,6 +223,7 @@ pub fn frames_not_display_rgb(source_colour: &postkit::encode::SourceColour) -> 
             "PQ-encoded HDR samples (--hdr-dci reads a {source:?} master)"
         )),
         SourceColour::DisplayRgb
+        | SourceColour::DisplayRgbBt1886
         | SourceColour::DisplayRgbIn(_)
         | SourceColour::KeepRgb
         | SourceColour::KeepRgbFrom(_)
@@ -323,6 +335,21 @@ mod tests {
             XyzRoute::AlreadyXyz,
             "an X'Y'Z' source must be compressed untransformed"
         );
+    }
+
+    #[test]
+    fn rec1886_keeps_the_encoder_transform_with_gamma_2_4() {
+        use postkit::colour::ColourSpace;
+        let route = xyz_route(parse_source_colourspace("rec1886").unwrap()).unwrap();
+        assert_eq!(route, XyzRoute::CompressorTransformBt1886);
+        assert_eq!(route.compressor_xyz_source_gamma(), Some(2.4));
+        assert_eq!(
+            xyz_route(ColourSpace::Rec709)
+                .unwrap()
+                .compressor_xyz_source_gamma(),
+            Some(2.2)
+        );
+        assert!(route.frame_transform().unwrap().is_none());
     }
 
     #[test]

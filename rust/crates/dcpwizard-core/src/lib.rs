@@ -19,6 +19,7 @@ pub mod dashboard;
 pub mod dcdm;
 pub mod dcp;
 pub mod dcpomatic_identity;
+pub mod declared_colourspace;
 pub mod decrypt;
 pub mod disk;
 pub mod dolby_vision;

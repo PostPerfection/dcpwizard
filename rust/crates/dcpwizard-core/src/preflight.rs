@@ -374,11 +374,7 @@ pub const HDR_SOURCE_NEEDS_A_LUT: &str = "HDR source requires --hdr-to-dci-lut. 
     --allow-generic-hdr-tonemap only for an explicitly accepted generic transform.";
 
 fn check_hdr_source_path(plan: &CreatePlan) -> Result<(), String> {
-    let display_rgb = matches!(
-        plan.source_colour,
-        postkit::encode::SourceColour::DisplayRgb | postkit::encode::SourceColour::DisplayRgbIn(_)
-    );
-    if !display_rgb || plan.allow_generic_hdr_tonemap {
+    if !plan.source_colour.is_display_rgb() || plan.allow_generic_hdr_tonemap {
         return Ok(());
     }
     let Some(video) = plan.video_file() else {

@@ -311,7 +311,7 @@ fn encode_item_picture(
             width,
             height,
             filters: &resolved.plan.filters,
-            apply_xyz_transform: ITEM_COLOUR_ROUTE.compressor_transform(),
+            xyz_source_gamma: ITEM_COLOUR_ROUTE.compressor_xyz_source_gamma(),
             rsiz: postkit::encode::default_rsiz(),
             encode_threads,
             colour_transform: ITEM_COLOUR_ROUTE.frame_transform()?,
@@ -336,7 +336,7 @@ fn encode_item_picture(
             target_codestream_bytes: (bitrate_mbps > 0)
                 .then(|| crate::encode::video_codestream_byte_cap(format.fps, bitrate_mbps, false)),
             edit_rate: rate,
-            apply_xyz_transform: ITEM_COLOUR_ROUTE.compressor_transform(),
+            xyz_source_gamma: ITEM_COLOUR_ROUTE.compressor_xyz_source_gamma(),
             encode_threads,
             detect_picture_findings,
             ..CompressParams::default()

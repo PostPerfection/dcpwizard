@@ -326,7 +326,7 @@ fn reel_to_dcp(
     std::fs::create_dir_all(&j2k_dir).map_err(|e| e.to_string())?;
     let params = CompressParams {
         edit_rate: postkit::encode::FrameRate::whole(fps),
-        apply_xyz_transform: true,
+        xyz_source_gamma: Some(postkit::colour::REC709_GAMMA),
         encode_threads,
         ..CompressParams::default()
     };
