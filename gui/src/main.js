@@ -1367,6 +1367,7 @@ async function openDcp(dir) {
   setStatus(`Opened: ${dir}`);
   openedPackage = dir;
   selectPreview("package", dir);
+  if (isPreviewVisible()) previewPackage(dir);
 
   // Load timeline from the first CPL found
   if (cpls && cpls.length > 0) {
