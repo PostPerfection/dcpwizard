@@ -20,6 +20,7 @@ from tauri_webdriver import (
     POLL_SECONDS,
     SELECT_ALL_CHORD,
     Window,
+    focused_new_window,
     save_screenshot,
     visible_windows,
     wait_until,
@@ -1725,6 +1726,60 @@ def test_a_double_click_or_enter_on_an_asset_previews_it(window, tmp_path):
     assert session.execute(FOCUS_ASSET_ROW, asset_ids["enter.mov"]) == asset_ids["enter.mov"]
     window.press(OPEN_ASSET_KEY)
     wait_for_shown_frame_size(session, ENTERED_SIZE, "Enter on a focused asset never previewed it")
+
+
+REMOVE_ASSET_KEY = "Delete"
+# in gtk confirm dialogs Return activates Cancel, and Alt+O is the stock OK button mnemonic
+CONFIRM_REMOVAL_KEY = "alt+o"
+REMOVED_SIZE = "640x360"
+REPLACEMENT_SIZE = [320, 240]
+
+
+def test_removing_the_picked_asset_takes_its_clip_off_and_a_new_import_previews(window, tmp_path):
+    session = window.session
+    removed = write_picture(tmp_path / "removed.mov", REMOVED_SIZE, ASSET_ROW_CLIP_SECONDS)
+    width, height = REPLACEMENT_SIZE
+    replacement = write_picture(tmp_path / "replacement.mov", f"{width}x{height}", ASSET_ROW_CLIP_SECONDS)
+    whole_clip = ("00:00:00:00", f"00:00:{ASSET_ROW_CLIP_SECONDS:02d}:00")
+
+    wait_until(
+        "the project file handling never started",
+        lambda: session.execute(RECENT_LIST_STORED),
+        PAGE_TIMEOUT_SECONDS,
+    )
+    choose_in_dialog(window, "#import-video", removed)
+    wait_until(
+        "the clip never took its source's length",
+        lambda: session.execute(CLIP_TITLES) == [clip_title(removed.name, *whole_clip)],
+        OPEN_TIMEOUT_SECONDS,
+    )
+    pick_asset(window, removed.name)
+    windows_before = visible_windows()
+    window.press(REMOVE_ASSET_KEY)
+    dialog = wait_until(
+        "no dialog asked to confirm the removal",
+        lambda: focused_new_window(windows_before),
+        REACTION_TIMEOUT_SECONDS,
+    )
+    window.press(CONFIRM_REMOVAL_KEY)
+    wait_until("the removal dialog stayed open", lambda: dialog not in visible_windows(), REACTION_TIMEOUT_SECONDS)
+    xdotool("windowfocus", "--sync", window.window_id)
+    wait_until(
+        "the removed asset stayed in the asset list",
+        lambda: session.execute(ASSET_ID_NAMED, removed.name) is None,
+        REACTION_TIMEOUT_SECONDS,
+    )
+    assert session.execute(CLIP_TITLES) == []
+
+    choose_in_dialog(window, "#import-video", replacement)
+    wait_until(
+        "the new clip never took its source's length",
+        lambda: session.execute(CLIP_TITLES) == [clip_title(replacement.name, *whole_clip)],
+        OPEN_TIMEOUT_SECONDS,
+    )
+    pick_asset(window, replacement.name)
+    window.click("#btn-preview")
+    wait_for_shown_frame_size(session, REPLACEMENT_SIZE, "the new asset never previewed")
 
 
 TIMELINE_CLIP_SECONDS = 10

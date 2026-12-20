@@ -3771,9 +3771,9 @@ document.addEventListener("click", () => { if (ctxMenu) ctxMenu.hidden = true; }
 
 function takeAssetOut(asset) {
   project.assets = project.assets.filter(a => a !== asset);
+  for (const composition of project.compositions) composition.timeline = withoutAsset(composition.timeline, asset.id);
   if (asset.path && previewShownPath === asset.path) stopPreview();
   if (selectedPreview?.kind === "source" && selectedPreview.path === asset.path) clearPreviewSelection();
-  for (const composition of project.compositions) composition.timeline = withoutAsset(composition.timeline, asset.id);
   renderAssets();
   showActiveTimeline();
 }
