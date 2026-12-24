@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## [1.11.0] - 2026-12-24
+
 ### Added
 - **A Screen choice in the Player panel**: "Scope band" shows the preview in a centred 2.39:1 band of the output, for a 16:9 output on a constant height scope screen. A flat picture is pillarboxed in the band and Fill crops to it.
 - **Bilingual subtitles name every language**: `create --additional-subtitle-languages "nl de"` and the Properties field Additional subtitle languages list the further languages the subtitle file carries. The CPL's MainSubtitleLanguageList has them after `--subtitle-language`, as libdcp writes it, and the ISDCF name spells them all, `FR-NL-DE`. A build with extra languages and no subtitle track is refused before the encode, as is a language given twice or the subtitle language itself. `decrypt`, the J2K transcode and `create-vf` keep the source CPL's extra languages, unless the VF replaces the subtitles.
@@ -10,6 +12,9 @@
 
 ### Fixed
 - **Exported pictures had DCI white at 96%**: ffmpeg's X'Y'Z' conversion leaves out the 52.37/48 scale, so 48 cd/m² white came out at 0.961 of full scale and mid grey about 0.13 stop dark. Export now converts each frame with postkit's `XyzToRec709`, the inverse of the encode `create` runs, so a DCP exports back to its master within 0.001 in linear light. `export --colourspace` names the master's space as `create --source-colourspace` took it, `rec709` (gamma 2.2, the default) or `rec1886` (BT.1886, gamma 2.4), since a DCP does not record it. The GUI's export panel has a Master colour space select.
+- **Removing an asset takes its clip off the timeline**: the clip of the asset picked in the list stayed on the timeline after the asset was removed.
+- **Open DCP plays the opened DCP in an open preview**: the preview stayed on the file it showed before.
+- **The scrubber stays where it is clicked**: it jumped back to the position before the seek for a moment.
 
 ## [1.10.0] - 2026-12-19
 
