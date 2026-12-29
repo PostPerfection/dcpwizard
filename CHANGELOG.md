@@ -8,6 +8,9 @@
 ### Changed
 - **excalibur is the JPEG 2000 codec**: the CLI and the GUI encode and decode with excalibur in place of grok, on the CPU and with the GPU plugin. The plugin file is `libgpup.so`.
 
+### Fixed
+- **The preview stays on the GPU when the picture size changes**: a DCP opened after one with another picture size was decoded on the CPU.
+
 ## [1.11.0] - 2026-12-24
 
 ### Added
