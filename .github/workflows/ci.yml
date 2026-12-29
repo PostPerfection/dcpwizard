@@ -198,7 +198,7 @@ jobs:
           (
             sleep 2400
             echo "::group::tests still running after 40 minutes, sampling"
-            for pid in $(pgrep -f 'target/debug/deps/'); do
+            for pid in $(pgrep -f 'target/debug/build/'); do
               ps -p "$pid" -o pid=,command=
               sample "$pid" 3 2>/dev/null | head -200
             done

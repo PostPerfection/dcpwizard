@@ -25,6 +25,9 @@ uuid = { version = "1", features = ["v4"] }
 [patch."https://github.com/PostPerfection/postkit.git"]
 postkit = { path = "../extern/postkit" }
 
+[profile.dev.package.postkit]
+opt-level = 2
+
 [profile.dev.package.excalibur]
 opt-level = 3
 
