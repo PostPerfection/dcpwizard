@@ -1,5 +1,6 @@
 use asdcplib::crypto::{AesDecContext, HmacContext};
 use asdcplib::{EssenceType, jp2k, pcm};
+use postkit::device_decode::{DecodeBatch, FrameQueue, Xyz12lePicture};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
@@ -7,9 +8,9 @@ use std::num::NonZeroUsize;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Stdio};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
+use std::sync::{Arc, Mutex};
 
 /// Export format for transcoding DCP content.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -99,8 +100,7 @@ pub const CANCELLED: &str = "Cancelled";
 
 const DEFAULT_CRF: u32 = 18;
 const CPL_EXTENSION: &str = "xml";
-// a frame waiting on a slow one is held in memory until it can be written
-const FRAMES_IN_FLIGHT_PER_DECODE_WORKER: usize = 2;
+const DECODE_WORKERS_PER_QUEUED_FRAME: usize = 2;
 const MICROSECONDS_PER_SECOND: u128 = 1_000_000;
 const SOUND_WORK_PREFIX: &str = ".dcpwizard-export-";
 const IMAGE_SEQUENCE_PATTERN: &str = "frame_%08d.png";
@@ -770,7 +770,24 @@ impl ExportPicture {
 struct ReadCodestream {
     position: u32,
     frame_index: u32,
-    codestream: Result<Vec<u8>, String>,
+    codestream: Vec<u8>,
+}
+
+impl AsRef<[u8]> for ReadCodestream {
+    fn as_ref(&self) -> &[u8] {
+        &self.codestream
+    }
+}
+
+struct PictureToConvert {
+    position: u32,
+    frame_index: u32,
+    source: PictureSamples,
+}
+
+enum PictureSamples {
+    Codestream(Vec<u8>),
+    Xyz12le(Xyz12lePicture),
 }
 
 struct DecodedPicture {
@@ -871,41 +888,40 @@ fn stream_frames(
         height,
     } = picture;
     let workers = std::thread::available_parallelism().map_or(1, NonZeroUsize::get);
-    let in_flight = workers * FRAMES_IN_FLIGHT_PER_DECODE_WORKER;
+    let queued = workers.div_ceil(DECODE_WORKERS_PER_QUEUED_FRAME);
 
-    let (codestream_sender, codestream_receiver) = sync_channel::<ReadCodestream>(in_flight);
-    let (decoded_sender, decoded_receiver) = sync_channel::<DecodedPicture>(in_flight);
-    let (slot_sender, slot_receiver) = sync_channel::<()>(in_flight);
-    for _ in 0..in_flight {
-        slot_sender
-            .send(())
-            .expect("the slot channel holds one slot per frame in flight");
-    }
-    let codestream_receiver = Mutex::new(codestream_receiver);
-    let stopped = AtomicBool::new(false);
+    let (codestream_sender, codestream_receiver) = sync_channel::<ReadCodestream>(queued);
+    let (picture_sender, picture_receiver) = sync_channel::<PictureToConvert>(queued);
+    let (decoded_sender, decoded_receiver) = sync_channel::<DecodedPicture>(queued);
+    let picture_receiver = Arc::new(Mutex::new(picture_receiver));
+    let stopped = Arc::new(AtomicBool::new(false));
 
     std::thread::scope(|scope| {
-        let stopped = &stopped;
-        let codestream_receiver = &codestream_receiver;
         let colour = &colour;
-        scope.spawn(move || {
-            read_codestreams(reels, codestream_sender, slot_receiver, cancel, stopped)
-        });
         for _ in 0..workers {
             let decoded_sender = decoded_sender.clone();
+            let picture_receiver = picture_receiver.clone();
             scope.spawn(move || {
-                decode_codestreams(codestream_receiver, decoded_sender, colour, width, height)
+                convert_pictures(&picture_receiver, decoded_sender, colour, width, height)
             });
         }
-        drop(decoded_sender);
-        let written = write_in_order(
-            decoded_receiver,
-            slot_sender,
-            stdin,
-            frames,
-            cancel,
-            on_progress,
-        );
+        // a send fails once every worker has dropped the receiver
+        drop(picture_receiver);
+        let reader_stopped = stopped.clone();
+        scope.spawn(move || {
+            read_codestreams(
+                reels,
+                codestream_sender,
+                decoded_sender,
+                cancel,
+                &reader_stopped,
+            )
+        });
+        let source_stopped = stopped.clone();
+        scope.spawn(move || {
+            feed_pictures(codestream_receiver, picture_sender, source_stopped);
+        });
+        let written = write_in_order(decoded_receiver, stdin, frames, cancel, on_progress);
         stopped.store(true, Ordering::Relaxed);
         written
     })
@@ -914,7 +930,7 @@ fn stream_frames(
 fn read_codestreams(
     reels: Vec<ReelPicture>,
     codestreams: SyncSender<ReadCodestream>,
-    slots: Receiver<()>,
+    decoded: SyncSender<DecodedPicture>,
     cancel: &AtomicBool,
     stopped: &AtomicBool,
 ) {
@@ -930,9 +946,6 @@ fn read_codestreams(
             if cancel.load(Ordering::Relaxed) || stopped.load(Ordering::Relaxed) {
                 return;
             }
-            if slots.recv().is_err() {
-                return;
-            }
             let read = match &mut contexts {
                 Some((decrypt, integrity)) => reader
                     .read_frame(index, &mut buffer, Some(decrypt), Some(integrity))
@@ -943,14 +956,22 @@ fn read_codestreams(
                     .read_frame(index, &mut buffer, None, None)
                     .map_err(|e| format!("cannot read picture frame {index}: {e}")),
             };
-            let failed = read.is_err();
-            let codestream = read.map(|size| buffer[..size].to_vec());
+            let size = match read {
+                Ok(size) => size,
+                Err(message) => {
+                    let _ = decoded.send(DecodedPicture {
+                        position,
+                        picture: Err(message),
+                    });
+                    return;
+                }
+            };
             let read_codestream = ReadCodestream {
                 position,
                 frame_index: index,
-                codestream,
+                codestream: buffer[..size].to_vec(),
             };
-            if codestreams.send(read_codestream).is_err() || failed {
+            if codestreams.send(read_codestream).is_err() {
                 return;
             }
             position += 1;
@@ -958,27 +979,105 @@ fn read_codestreams(
     }
 }
 
-fn decode_codestreams(
-    codestreams: &Mutex<Receiver<ReadCodestream>>,
+struct CodestreamSource {
+    first: Mutex<Option<ReadCodestream>>,
+    codestreams: Mutex<Receiver<ReadCodestream>>,
+    pictures: SyncSender<PictureToConvert>,
+    stopped: Arc<AtomicBool>,
+    drained: SyncSender<()>,
+}
+
+impl CodestreamSource {
+    fn next(&self) -> Option<ReadCodestream> {
+        let first = self.first.lock().expect("first codestream lock").take();
+        let read = first.or_else(|| {
+            let codestreams = self.codestreams.lock().expect("codestream queue lock");
+            codestreams.recv().ok()
+        });
+        let next = read.filter(|_| !self.stopped.load(Ordering::Relaxed));
+        if next.is_none() {
+            let _ = self.drained.try_send(());
+        }
+        next
+    }
+
+    fn convert(&self, read: ReadCodestream, picture: Option<Xyz12lePicture>) {
+        // the workers are gone once the export has stopped
+        let _ = self.pictures.send(PictureToConvert {
+            position: read.position,
+            frame_index: read.frame_index,
+            source: match picture {
+                Some(picture) => PictureSamples::Xyz12le(picture),
+                None => PictureSamples::Codestream(read.codestream),
+            },
+        });
+    }
+}
+
+struct DeviceQueue(Arc<CodestreamSource>);
+
+impl FrameQueue for DeviceQueue {
+    type Frame = ReadCodestream;
+
+    fn next(&self) -> Option<ReadCodestream> {
+        self.0.next()
+    }
+
+    fn finished(&self, read: ReadCodestream, picture: Option<Xyz12lePicture>) {
+        self.0.convert(read, picture);
+    }
+}
+
+fn feed_pictures(
+    codestreams: Receiver<ReadCodestream>,
+    pictures: SyncSender<PictureToConvert>,
+    stopped: Arc<AtomicBool>,
+) {
+    let Ok(first) = codestreams.recv() else {
+        return;
+    };
+    let shape = first.codestream.clone();
+    let (drained_sender, drained) = sync_channel(1);
+    let source = Arc::new(CodestreamSource {
+        first: Mutex::new(Some(first)),
+        codestreams: Mutex::new(codestreams),
+        pictures,
+        stopped,
+        drained: drained_sender,
+    });
+    match DecodeBatch::begin(&shape, DeviceQueue(source.clone())) {
+        Ok(Some(batch)) => {
+            let _ = drained.recv();
+            if let Err(e) = batch.end() {
+                tracing::warn!("the GPU decode batch: {e}");
+            }
+        }
+        Ok(None) => {}
+        Err(e) => tracing::warn!("the export decodes on the CPU: {e}"),
+    }
+    while let Some(read) = source.next() {
+        source.convert(read, None);
+    }
+}
+
+fn convert_pictures(
+    pictures: &Mutex<Receiver<PictureToConvert>>,
     decoded: SyncSender<DecodedPicture>,
     colour: &postkit::colour::XyzToRec709,
     width: u32,
     height: u32,
 ) {
     loop {
-        let Ok(read) = codestreams
+        let Ok(picture) = pictures
             .lock()
-            .expect("no decode worker panics holding the codestream queue")
+            .expect("no worker panics holding the picture queue")
             .recv()
         else {
             return;
         };
-        let picture = read.codestream.and_then(|codestream| {
-            decode_to_rgb48le(read.frame_index, codestream, colour, width, height)
-        });
         let decoded_picture = DecodedPicture {
-            position: read.position,
-            picture,
+            position: picture.position,
+            picture: rgb48le_picture(picture, colour, width, height),
         };
         if decoded.send(decoded_picture).is_err() {
             return;
@@ -986,31 +1085,42 @@ fn decode_codestreams(
     }
 }
 
-fn decode_to_rgb48le(
-    index: u32,
-    codestream: Vec<u8>,
+fn rgb48le_picture(
+    picture: PictureToConvert,
     colour: &postkit::colour::XyzToRec709,
     width: u32,
     height: u32,
 ) -> Result<Vec<u8>, String> {
-    let frame = postkit::grok_decoder::decode(codestream, 0)
-        .map_err(|e| format!("cannot decode picture frame {index}: {e}"))?;
-    if (frame.width, frame.height) != (width, height) {
+    let index = picture.frame_index;
+    let Xyz12lePicture {
+        width: decoded_width,
+        height: decoded_height,
+        mut samples,
+    } = match picture.source {
+        PictureSamples::Xyz12le(picture) => picture,
+        PictureSamples::Codestream(codestream) => {
+            let frame = postkit::grok_decoder::decode(codestream, 0)
+                .map_err(|e| format!("cannot decode picture frame {index}: {e}"))?;
+            Xyz12lePicture {
+                width: frame.width,
+                height: frame.height,
+                samples: frame
+                    .to_xyz12le()
+                    .map_err(|e| format!("picture frame {index}: {e}"))?,
+            }
+        }
+    };
+    if (decoded_width, decoded_height) != (width, height) {
         return Err(format!(
-            "picture frame {index} decodes to {}x{}, the picture descriptor declares {width}x{height}",
-            frame.width, frame.height
+            "picture frame {index} decodes to {decoded_width}x{decoded_height}, the picture descriptor declares {width}x{height}"
         ));
     }
-    let mut picture = frame
-        .to_xyz12le()
-        .map_err(|e| format!("picture frame {index}: {e}"))?;
-    colour.frame_xyz12le_to_rgb48le_inplace(&mut picture);
-    Ok(picture)
+    colour.frame_xyz12le_to_rgb48le_inplace(&mut samples);
+    Ok(samples)
 }
 
 fn write_in_order(
     decoded: Receiver<DecodedPicture>,
-    slots: SyncSender<()>,
     mut stdin: ChildStdin,
     frames: u32,
     cancel: &AtomicBool,
@@ -1040,8 +1150,6 @@ fn write_in_order(
             }
             next += 1;
             on_progress(u64::from(next), u64::from(frames));
-            // fails once the reader has read the last frame
-            let _ = slots.send(());
         }
     }
     Ok(())

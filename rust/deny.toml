@@ -43,5 +43,5 @@ unknown-git = "allow"
 allow-git = [
     "https://github.com/PostPerfection/asdcplib-rs",
     "https://github.com/PostPerfection/dcpdoctor",
-    "https://github.com/GrokImageCompression/grok",
+    "https://github.com/GeoLang/excalibur",
 ]

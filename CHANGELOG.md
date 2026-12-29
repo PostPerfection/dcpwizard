@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Added
+- **`export` decodes on the GPU**: with GPU encoding on, an export decodes its frames in one batch on the device, and `--gpu` logs how many ran there. An export that starts while an encode has the GPU decodes on the CPU.
+
+### Changed
+- **excalibur is the JPEG 2000 codec**: the CLI and the GUI encode and decode with excalibur in place of grok, on the CPU and with the GPU plugin. The plugin file is `libgpup.so`.
+
 ## [1.11.0] - 2026-12-24
 
 ### Added

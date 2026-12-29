@@ -4301,8 +4301,6 @@ fn run() {
         accelerator_error = Some(e);
     }
 
-    // export never decodes on the device
-    let reports_device_frames = gpu_enabled && !matches!(cli.command, Commands::Export { .. });
     let code = match cli.command {
         Commands::Preferences { .. } => unreachable!(),
         Commands::Create {
@@ -8423,7 +8421,7 @@ fn run() {
         }
     };
 
-    if reports_device_frames {
+    if gpu_enabled {
         tracing::info!(
             "grok's accelerator plugin ran {} frames on the device",
             postkit::grok_encoder::accelerated_frames()
