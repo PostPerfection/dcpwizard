@@ -70,5 +70,10 @@ opt-level = 3
 [profile.dev.build-override]
 opt-level = 1
 
+# cargo ignores excalibur's release profile here, its encoder is slower without these
+[profile.release]
+lto = true
+codegen-units = 1
+
 [profile.release.build-override]
 opt-level = 1

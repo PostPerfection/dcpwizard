@@ -466,9 +466,9 @@ jobs:
           ./scripts/bundle-windows-cli-dlls.ps1 -Binary "gui/src-tauri/dcpwizard-x86_64-pc-windows-msvc.exe" -SearchDirectories $searchDirectories
           Copy-Item "$env:FFMPEG_MPV_DIR/THIRD-PARTY-LICENSES" "gui/src-tauri/THIRD-PARTY-LICENSES-ffmpeg-mpv.txt"
 
-      # the deb and rpm ship it through bundle.linux.*.files, the .app through bundle.macOS.frameworks
-      - name: Stage grok library (Unix)
-        if: runner.os != 'Windows'
+      # the .app ships it through bundle.macOS.frameworks
+      - name: Stage grok library (macOS)
+        if: runner.os == 'macOS'
         shell: bash
         run: |
           set -euo pipefail
@@ -479,12 +479,7 @@ jobs:
             echo "no grok library directory under grok-install"
             exit 1
           fi
-          if [ "$RUNNER_OS" = "Linux" ]; then
-            library=libgrokj2k.so.4
-          else
-            library=libgrokj2k.4.dylib
-          fi
-          cp -L "$GROK_LIB/$library" "gui/src-tauri/$library"
+          cp -L "$GROK_LIB/libgrokj2k.4.dylib" gui/src-tauri/libgrokj2k.4.dylib
 
       # asdcplib links OpenSSL and Xerces-C as shared libraries whatever OPENSSL_STATIC says
       - name: Stage Homebrew libraries (macOS)
@@ -594,7 +589,7 @@ jobs:
         run: |
           set -euo pipefail
           bundle=gui/src-tauri/target/release/bundle
-          bundled_libraries="libgrokj2k.so.4 libavcodec.so.63"
+          bundled_libraries="libavcodec.so.63"
           licence=usr/share/doc/dcpwizard/THIRD-PARTY-LICENSES-ffmpeg-mpv.txt
 
           check_binaries() {

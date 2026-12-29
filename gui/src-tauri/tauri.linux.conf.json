@@ -22,7 +22,6 @@
           "dcpwizard"
         ],
         "files": {
-          "/usr/lib/dcpwizard/libgrokj2k.so.4": "libgrokj2k.so.4",
           "/usr/share/mime/packages/dcpwizard.xml": "linux/dcpwizard-mime.xml"
         },
         "desktopTemplate": "linux/dcpwizard-gui.desktop"
@@ -38,7 +37,6 @@
           "libtiff.so.6()(64bit)"
         ],
         "files": {
-          "/usr/lib/dcpwizard/libgrokj2k.so.4": "libgrokj2k.so.4",
           "/usr/share/mime/packages/dcpwizard.xml": "linux/dcpwizard-mime.xml"
         },
         "desktopTemplate": "linux/dcpwizard-gui.desktop"

@@ -3,11 +3,11 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-GROK_SOURCE="${1:-}"
+PLUGIN_SOURCE="${1:-}"
 CUDA_ARCH="${2:-}"
 
-if [[ -z "$GROK_SOURCE" || ! "$CUDA_ARCH" =~ ^[0-9]+$ ]]; then
-    echo "usage: [FEDORA_VERSION=43] [RPM_RELEASE_NUMBER=1] [GPUP_CUDA_LINE_INFO=ON] GPUP_KERNEL_KEY_FILE=<hex key file> $0 /path/to/grok/source <cuda arch, for example 86>" >&2
+if [[ -z "$PLUGIN_SOURCE" || ! "$CUDA_ARCH" =~ ^[0-9]+$ ]]; then
+    echo "usage: [FEDORA_VERSION=43] [RPM_RELEASE_NUMBER=1] [GPUP_CUDA_LINE_INFO=ON] GPUP_KERNEL_KEY_FILE=<hex key file> $0 /path/to/grok-gpu-plugin <cuda arch, for example 86>" >&2
     exit 2
 fi
 
@@ -22,28 +22,27 @@ if [[ ! "$FEDORA_VERSION" =~ ^4[23]$ ]]; then
     exit 2
 fi
 
-GROK_SOURCE="$(cd "$GROK_SOURCE" && pwd)"
-if [[ ! -f "$GROK_SOURCE/extern/grok-gpu-plugin/CMakeLists.txt" ]]; then
-    echo "$GROK_SOURCE has no extern/grok-gpu-plugin, run git submodule update --init extern/grok-gpu-plugin there" >&2
+PLUGIN_SOURCE="$(cd "$PLUGIN_SOURCE" && pwd)"
+if [[ ! -f "$PLUGIN_SOURCE/extern/latke/CMakeLists.txt" ]]; then
+    echo "$PLUGIN_SOURCE has no extern/latke, run git submodule update --init there" >&2
     exit 1
 fi
 
 IMAGE="postperfection-fedora$FEDORA_VERSION-build"
 FEDORA_IMAGE="registry.fedoraproject.org/fedora:$FEDORA_VERSION"
 CACHE_ROOT="${XDG_CACHE_HOME:-$HOME/.cache}/postperfection/fedora$FEDORA_VERSION"
-GROK_BUILD="$CACHE_ROOT/grok-build-sm$CUDA_ARCH"
-GROK_INSTALL="$CACHE_ROOT/grok-install-sm$CUDA_ARCH"
+PLUGIN_BUILD="$CACHE_ROOT/plugin-build-sm$CUDA_ARCH"
 CARGO_CACHE="$CACHE_ROOT/cargo"
 PNPM_STORE="$CACHE_ROOT/pnpm-store"
 WORK="$CACHE_ROOT/work-dcpwizard"
 OUTPUT_DIRECTORY="$ROOT/gui/src-tauri/target/release/bundle/rpm"
 RPM_RELEASE="${RPM_RELEASE_NUMBER:-1}.sm$CUDA_ARCH.fc$FEDORA_VERSION"
 
-mkdir -p "$GROK_BUILD" "$GROK_INSTALL" "$CARGO_CACHE" "$PNPM_STORE" "$WORK" "$OUTPUT_DIRECTORY"
+mkdir -p "$PLUGIN_BUILD" "$CARGO_CACHE" "$PNPM_STORE" "$WORK" "$OUTPUT_DIRECTORY"
 
 podman build --tag "$IMAGE" --build-arg FEDORA_VERSION="$FEDORA_VERSION" --file "$ROOT/scripts/fedora-rpm.Containerfile" "$ROOT/scripts"
 
-# :z would relabel every file in the grok and wizard trees for selinux
+# :z would relabel every file in the plugin and wizard trees for selinux
 run_in_image() {
     podman run --rm -i --userns=keep-id --security-opt label=disable \
         -e HOME=/tmp -e CUDA_ARCH="$CUDA_ARCH" "$@"
@@ -51,27 +50,25 @@ run_in_image() {
 
 run_in_image \
     -e GPUP_CUDA_LINE_INFO="${GPUP_CUDA_LINE_INFO:-OFF}" \
-    -v "$GROK_SOURCE:/grok:ro" \
-    -v "$GROK_BUILD:/grok-build" \
-    -v "$GROK_INSTALL:/grok-install" \
+    -v "$PLUGIN_SOURCE:/plugin:ro" \
+    -v "$PLUGIN_BUILD:/plugin-build" \
     -v "$GPUP_KERNEL_KEY_FILE:/kernel-key.hex:ro" \
     "$IMAGE" bash -euo pipefail <<'EOF'
-cmake -S /grok -B /grok-build -G Ninja \
+# the plugin's cmake stops without a grok version, only grok checks it at load
+cmake -S /plugin -B /plugin-build -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
-    -DCMAKE_INSTALL_PREFIX=/grok-install \
-    -DBUILD_SHARED_LIBS=ON \
-    -DGRK_BUILD_PLUGIN_LOADER=ON \
-    -DGRK_CUDA_ARCH="$CUDA_ARCH" \
+    -DGPUP_BUILD_SHARED=ON \
+    -DGPUP_BUILD_TESTS=OFF \
+    -DGPUP_BUILD_TOOLS=OFF \
+    -DGROK_VERSION_MAJOR=22 \
+    -DGROK_VERSION_MINOR=1 \
+    -DGPUP_CUDA_ARCH="$CUDA_ARCH" \
     -DCMAKE_CUDA_ARCHITECTURES="$CUDA_ARCH" \
     -DGPUP_ENABLE_AUTH=ON \
-    -DGPUP_USE_LEGACY_AUTH=OFF \
     -DGPUP_ALLOW_DEV_LICENSE_KEY=OFF \
     -DGPUP_KERNEL_KEY_FILE=/kernel-key.hex \
-    -DGPUP_CUDA_LINE_INFO="$GPUP_CUDA_LINE_INFO" \
-    -DGRK_BUILD_CORE_SWIG_BINDINGS=OFF \
-    -DGRK_BUILD_JPEG=OFF
-cmake --build /grok-build
-cmake --install /grok-build
+    -DGPUP_CUDA_LINE_INFO="$GPUP_CUDA_LINE_INFO"
+cmake --build /plugin-build --target gpup
 EOF
 
 # --delete leaves the container's own target and node_modules in place
@@ -84,37 +81,24 @@ rsync -a --delete \
 
 run_in_image \
     -v "$WORK:/wizard" \
-    -v "$GROK_INSTALL:/grok-install:ro" \
+    -v "$PLUGIN_BUILD:/plugin-build:ro" \
     -v "$CARGO_CACHE:/cache/cargo" \
     -v "$PNPM_STORE:/cache/pnpm-store" \
     -e CARGO_HOME=/cache/cargo \
     -e RPM_RELEASE="$RPM_RELEASE" \
     "$IMAGE" bash -euo pipefail <<'EOF'
-for candidate in /grok-install/lib64 /grok-install/lib; do
-    if [[ -f "$candidate/libgrokj2k.so.4" && -f "$candidate/libgrokj2k_plugin.so" ]]; then
-        GROK_LIBRARY_DIRECTORY="$candidate"
-        break
-    fi
-done
-
-if [[ -z "${GROK_LIBRARY_DIRECTORY:-}" ]]; then
-    echo "no Grok core library and GPU plugin found under /grok-install" >&2
-    exit 1
-fi
-
-# these win over the host grok paths in the committed cargo [env] config
-export PKG_CONFIG_PATH="$FFMPEG_MPV_DIR/lib/pkgconfig:$GROK_LIBRARY_DIRECTORY/pkgconfig"
-export LD_LIBRARY_PATH="$FFMPEG_MPV_DIR/lib:$GROK_LIBRARY_DIRECTORY"
+# these win over the host paths in the committed cargo [env] config
+export PKG_CONFIG_PATH="$FFMPEG_MPV_DIR/lib/pkgconfig"
+export LD_LIBRARY_PATH="$FFMPEG_MPV_DIR/lib"
 
 cd /wizard
 cargo build --release -p dcpwizard-cli --manifest-path rust/Cargo.toml
 scripts/setup-tauri-bin.sh
-cp -L "$GROK_LIBRARY_DIRECTORY/libgrokj2k.so.4" gui/src-tauri/libgrokj2k.so.4
-cp -L "$GROK_LIBRARY_DIRECTORY/libgrokj2k_plugin.so" gui/src-tauri/libgrokj2k_plugin.so
+cp -L /plugin-build/libgpup.so gui/src-tauri/libgpup.so
 
-CUBIN_ARCH="$(cuobjdump --list-elf gui/src-tauri/libgrokj2k_plugin.so | grep -oE 'sm_[0-9]+' | head -1 || true)"
+CUBIN_ARCH="$(cuobjdump --list-elf gui/src-tauri/libgpup.so | grep -oE 'sm_[0-9]+' | head -1 || true)"
 if [[ "$CUBIN_ARCH" != "sm_$CUDA_ARCH" ]]; then
-    echo "libgrokj2k_plugin.so carries ${CUBIN_ARCH:-no cubin}, expected sm_$CUDA_ARCH" >&2
+    echo "libgpup.so carries ${CUBIN_ARCH:-no cubin}, expected sm_$CUDA_ARCH" >&2
     exit 1
 fi
 
@@ -123,7 +107,7 @@ FFMPEG_MPV_FILES="$(scripts/ffmpeg-mpv-bundle-config.sh "$FFMPEG_MPV_DIR" Linux)
 cd gui
 pnpm install --frozen-lockfile --store-dir /cache/pnpm-store
 # the plugin is private, the committed config leaves it out
-PLUGIN_FILES='{"bundle":{"linux":{"rpm":{"release":"'"$RPM_RELEASE"'","files":{"/usr/lib/dcpwizard/libgrokj2k.so.4":"libgrokj2k.so.4","/usr/lib/dcpwizard/libgrokj2k_plugin.so":"libgrokj2k_plugin.so"}}}}}'
+PLUGIN_FILES='{"bundle":{"linux":{"rpm":{"release":"'"$RPM_RELEASE"'","files":{"/usr/lib/dcpwizard/libgpup.so":"libgpup.so"}}}}}'
 pnpm tauri build --bundles rpm --config "$FFMPEG_MPV_FILES" --config "$PLUGIN_FILES"
 EOF
 
@@ -155,8 +139,8 @@ if [[ "$(ldd /usr/bin/dcpwizard-gui | grep -c "not found" || true)" != 0 ]]; the
 fi
 
 # libcuda.so.1 comes with the NVIDIA driver, not with the package
-if ldd /usr/lib/dcpwizard/libgrokj2k_plugin.so | grep "not found" | grep -v "libcuda.so.1"; then
-    echo "libgrokj2k_plugin.so has an unresolved library" >&2
+if ldd /usr/lib/dcpwizard/libgpup.so | grep "not found" | grep -v "libcuda.so.1"; then
+    echo "libgpup.so has an unresolved library" >&2
     exit 1
 fi
 
