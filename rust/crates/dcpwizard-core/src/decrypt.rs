@@ -514,7 +514,7 @@ pub(crate) fn process_timed_text(
         &out_mxf,
         fps,
         Some(*asset_uuid.as_bytes()),
-        Some(desc.container_duration),
+        u64::from(desc.container_duration),
         None,
     );
     let _ = std::fs::remove_dir_all(&work);

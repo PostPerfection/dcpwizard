@@ -136,6 +136,13 @@ fn subtitle_only_vf_references_ov_and_volume_validates() {
         vf_cpl.contains("<MainSubtitle>"),
         "VF CPL has a subtitle track"
     );
+    assert_eq!(
+        vf_cpl.matches("<IntrinsicDuration>").count(),
+        vf_cpl
+            .matches("<IntrinsicDuration>48</IntrinsicDuration>")
+            .count(),
+        "every asset lasts 48 frames: {vf_cpl}"
+    );
     assert!(
         vf_cpl.contains(&ov_pic),
         "VF CPL still references the OV picture by id"

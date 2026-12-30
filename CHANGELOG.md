@@ -9,6 +9,10 @@
 - **excalibur is the JPEG 2000 codec**: the CLI and the GUI encode and decode with excalibur in place of grok, on the CPU and with the GPU plugin. The plugin file is `libgpup.so`.
 
 ### Fixed
+- **Subtitle and closed caption tracks last as long as the reel**: `create`, versions, compositions and `create-vf` ended the track at its last cue, which DCP-o-matic's verifier reports as "All assets in a reel do not have the same duration". Cues past the end of the picture are now cut there, and a supplied SMPTE XML with one is refused before the encode.
+- **`verify` reports a subtitle or closed caption track that does not last as long as its reel**: it is a `cpl_mismatched_durations` error in SMPTE packages, and the check after a build reports it too.
+- **`create-vf` takes the reel length from the OV's picture**: it used the last asset in the reel, which was too short when the OV's subtitle track was.
+- **A cue that ends on the last frame of a reel is accepted**: its end was rounded up to the next frame at some lengths, so the build stopped with "past the declared duration".
 - **The preview stays on the GPU when the picture size changes**: a DCP opened after one with another picture size was decoded on the CPU.
 
 ## [1.11.0] - 2026-12-24

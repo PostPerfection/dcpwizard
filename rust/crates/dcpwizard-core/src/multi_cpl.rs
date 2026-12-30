@@ -296,6 +296,7 @@ pub fn get_timeline(cpl_path: &Path) -> Vec<TimelineEntry> {
             }
             if let Some(d) = extract_xml_value(trimmed, "Duration")
                 && let Ok(v) = d.parse::<u64>()
+                && (in_picture || duration == 0)
             {
                 duration = v;
             }
@@ -649,12 +650,13 @@ pub fn create_multi_composition(config: &DcpConfig, comps: &[CompositionSpec]) -
                     sub,
                     config,
                     fps,
+                    total,
                     &mut pkl_entries,
                     &mut am_entries,
                 )
             } else {
                 let cues = match crate::subtitle::load_cues_for_package(sub, fps) {
-                    Ok(c) => c,
+                    Ok(c) => crate::subtitle::cues_within_reel(&c, total, fps),
                     Err(e) => {
                         tracing::error!("subtitle parse failed for '{}': {e}", comp.title);
                         cleanup(&temps);
@@ -668,7 +670,7 @@ pub fn create_multi_composition(config: &DcpConfig, comps: &[CompositionSpec]) -
                     config,
                     &config.subtitle_opts,
                     fps,
-                    None,
+                    total,
                     &mut pkl_entries,
                     &mut am_entries,
                     &mut temps,
@@ -958,5 +960,37 @@ mod tests {
         assert_eq!(cpls.len(), 1, "{cpls:?}");
         assert_eq!(cpls[0].id, "1111");
         assert_eq!(cpls[0].content_title, "Film");
+    }
+
+    #[test]
+    fn a_reel_lasts_as_long_as_its_picture_when_its_subtitle_is_shorter() {
+        let dir = tempfile::tempdir().unwrap();
+        let cpl = dir.path().join("CPL_short_subtitle.xml");
+        std::fs::write(
+            &cpl,
+            r#"<CompositionPlaylist>
+<ReelList>
+<Reel>
+<Id>urn:uuid:1111</Id>
+<AssetList>
+<MainPicture>
+<Id>urn:uuid:2222</Id>
+<EditRate>24 1</EditRate>
+<Duration>1080</Duration>
+</MainPicture>
+<MainSubtitle>
+<Id>urn:uuid:3333</Id>
+<Duration>428</Duration>
+</MainSubtitle>
+</AssetList>
+</Reel>
+</ReelList>
+</CompositionPlaylist>"#,
+        )
+        .unwrap();
+
+        let reels = get_timeline(&cpl);
+        assert_eq!(reels.len(), 1);
+        assert_eq!(reels[0].duration_frames, 1080);
     }
 }

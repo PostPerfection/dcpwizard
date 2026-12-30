@@ -898,7 +898,7 @@ dependencies = [
 [[package]]
 name = "dcpdoctor-core"
 version = "1.5.0"
-source = "git+https://github.com/PostPerfection/dcpdoctor.git?rev=568a385d64ae90f9a65d03321c2a3b63111992c8#568a385d64ae90f9a65d03321c2a3b63111992c8"
+source = "git+https://github.com/PostPerfection/dcpdoctor.git?rev=48fe8eff773a3196d82ad7de60bcad201cd6d200#48fe8eff773a3196d82ad7de60bcad201cd6d200"
 dependencies = [
  "asdcplib",
  "base64",
@@ -925,7 +925,7 @@ dependencies = [
 [[package]]
 name = "dcpdoctor-imf"
 version = "1.5.0"
-source = "git+https://github.com/PostPerfection/dcpdoctor.git?rev=568a385d64ae90f9a65d03321c2a3b63111992c8#568a385d64ae90f9a65d03321c2a3b63111992c8"
+source = "git+https://github.com/PostPerfection/dcpdoctor.git?rev=48fe8eff773a3196d82ad7de60bcad201cd6d200#48fe8eff773a3196d82ad7de60bcad201cd6d200"
 dependencies = [
  "dcpdoctor-parse",
  "quick-xml 0.41.0",
@@ -935,7 +935,7 @@ dependencies = [
 [[package]]
 name = "dcpdoctor-parse"
 version = "1.5.0"
-source = "git+https://github.com/PostPerfection/dcpdoctor.git?rev=568a385d64ae90f9a65d03321c2a3b63111992c8#568a385d64ae90f9a65d03321c2a3b63111992c8"
+source = "git+https://github.com/PostPerfection/dcpdoctor.git?rev=48fe8eff773a3196d82ad7de60bcad201cd6d200#48fe8eff773a3196d82ad7de60bcad201cd6d200"
 dependencies = [
  "quick-xml 0.41.0",
  "serde",

@@ -566,7 +566,7 @@ pub fn create_multi_reel_dcp(config: &DcpConfig, fps: u32) -> i32 {
                 &sub_path,
                 fps,
                 Some(*subtitle_uuid.as_bytes()),
-                Some(reel_frames as u32),
+                reel_frames,
                 subtitle_key.as_ref().map(mxf_enc),
             );
             temps.push(dcst);
@@ -628,7 +628,7 @@ pub fn create_multi_reel_dcp(config: &DcpConfig, fps: u32) -> i32 {
                 &ccap_path,
                 fps,
                 Some(*ccap_uuid.as_bytes()),
-                Some(reel_frames as u32),
+                reel_frames,
                 ccap_key.as_ref().map(mxf_enc),
             );
             temps.push(dcst);

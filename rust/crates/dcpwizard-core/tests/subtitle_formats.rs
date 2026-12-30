@@ -66,6 +66,7 @@ fn ass_dcst_validates_against_st428_7_schema() {
     let prepared = dcpwizard_core::subtitle::prepare_subtitle_track(
         &ass,
         Default::default(),
+        240,
         "en",
         FPS,
         &opts,

@@ -407,6 +407,7 @@ pub fn check_burn_supported(
 pub fn prepare_subtitle_track(
     input: &Path,
     timing: CueTiming,
+    reel_frames: u64,
     lang: &str,
     fps: u32,
     opts: &SubtitleOptions,
@@ -414,7 +415,8 @@ pub fn prepare_subtitle_track(
 ) -> Result<PreparedSubtitle, String> {
     let parsed = load_styled_cues(input, f64::from(fps))?;
     warn_dropped_override_tags(&parsed.warnings);
-    let mut cues = apply_source_trim(&parsed.cues, timing.trim, fps);
+    let trimmed = apply_source_trim(&parsed.cues, timing.trim, fps);
+    let mut cues = cues_within_reel(&trimmed, reel_frames - timing.pad_head_frames, fps);
 
     // wrap first (adds '\n'), then RTL reorder each line to visual order
     if let Some(cols) = opts.wrap_cols.filter(|c| *c > 0) {
@@ -641,6 +643,21 @@ pub fn rebase_styled_for_reel(
         .collect()
 }
 
+pub(crate) fn cues_within_reel(cues: &[StyledCue], reel_frames: u64, fps: u32) -> Vec<StyledCue> {
+    let within = rebase_styled_for_reel(cues, 0, reel_frames, fps);
+    let left_out = cues.len() - within.len();
+    if left_out > 0 {
+        tracing::warn!(
+            "{left_out} of {} cues left out: they start after the reel's {reel_frames} frames or last under one frame",
+            cues.len()
+        );
+    }
+    if within.is_empty() {
+        return rebase_styled_for_reel(&placeholder_styled_cues(fps), 0, reel_frames, fps);
+    }
+    within
+}
+
 /// Render reel-local styled cues to a DCST, embedding a shared font (its asset id
 /// in `font_id`) and returning the ancillary resources (font + any bitmap PNGs
 /// used by this reel) to wrap alongside the XML.
@@ -819,12 +836,14 @@ pub fn load_cues_for_package(path: &Path, fps: u32) -> Result<Vec<StyledCue>, St
 pub fn subtitle_file_to_dcst(
     input: &Path,
     head_frames: u64,
+    reel_frames: u64,
     lang: &str,
     fps: u32,
     opts: &SubtitleOptions,
     out: &Path,
 ) -> Result<Vec<(PathBuf, [u8; 16])>, String> {
     let cues = load_cues_for_package(input, fps)?;
+    let cues = cues_within_reel(&cues, reel_frames - head_frames, fps);
     write_dcst_styled(&cues, lang, fps, opts, head_frames, out)
 }
 
@@ -1259,6 +1278,8 @@ mod trim_tests {
 mod tests {
     use super::*;
 
+    const REEL_FRAMES: u64 = 240;
+
     #[test]
     fn a_converted_cue_keeps_its_own_position_unless_one_is_forced() {
         let dir = tempfile::tempdir().unwrap();
@@ -1420,8 +1441,16 @@ mod tests {
             ..opts.clone()
         };
         let out = input.with_extension("out.xml");
-        let prepared =
-            prepare_subtitle_track(input, CueTiming::default(), "en", 24, &opts, &out).unwrap();
+        let prepared = prepare_subtitle_track(
+            input,
+            CueTiming::default(),
+            REEL_FRAMES,
+            "en",
+            24,
+            &opts,
+            &out,
+        )
+        .unwrap();
         let xml = std::fs::read_to_string(&prepared.dcst_path).unwrap();
         std::fs::remove_file(&out).ok();
         xml
@@ -1604,6 +1633,7 @@ mod tests {
         let prepared = prepare_subtitle_track(
             &xml_in,
             CueTiming::default(),
+            REEL_FRAMES,
             "en",
             24,
             &SubtitleOptions::default(),
@@ -1691,6 +1721,7 @@ mod tests {
         let prepared = prepare_subtitle_track(
             &srt,
             CueTiming::default(),
+            REEL_FRAMES,
             "en",
             24,
             &SubtitleOptions::default(),

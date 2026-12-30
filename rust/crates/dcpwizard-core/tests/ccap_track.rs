@@ -80,6 +80,83 @@ fn mxf_names(dir: &Path) -> Vec<String> {
         .collect()
 }
 
+fn intrinsic_durations(cpl: &str) -> Vec<&str> {
+    // the closed caption's elements have a tt: prefix
+    cpl.split("IntrinsicDuration>")
+        .skip(1)
+        .step_by(2)
+        .map(|rest| rest.split('<').next().unwrap())
+        .collect()
+}
+
+fn assert_every_asset_lasts(cpl: &str, frames: u32) {
+    let durations = intrinsic_durations(cpl);
+    assert!(durations.len() > 1, "{cpl}");
+    assert!(
+        durations
+            .iter()
+            .all(|duration| *duration == frames.to_string()),
+        "every asset lasts {frames} frames, got {durations:?}"
+    );
+}
+
+fn create_with_timed_text(root: &Path, frames: usize, subtitle: &Path, ccap: &Path) -> String {
+    let j2k = root.join("j2k");
+    make_content_frames(&j2k, frames);
+    let wav = root.join("a.wav");
+    make_wav(&wav, frames);
+    let out = root.join("dcp");
+    let config = DcpConfig {
+        title: "Timed text".into(),
+        standard: dcpwizard_core::Standard::Smpte,
+        resolution: dcpwizard_core::Resolution::TwoK,
+        frame_rate_num: FPS,
+        frame_rate_den: 1,
+        output_dir: out.clone(),
+        j2k_dir: Some(j2k),
+        audio_path: Some(wav),
+        subtitle_path: Some(subtitle.to_path_buf()),
+        ccap_path: Some(ccap.to_path_buf()),
+        subtitle_opts: font_options(),
+        ..Default::default()
+    };
+    assert_eq!(create_dcp(&config), 0);
+    read_cpls(&out).pop().expect("one CPL")
+}
+
+#[test]
+fn timed_text_that_ends_early_lasts_as_long_as_the_picture() {
+    let root = tempfile::tempdir().unwrap();
+    let srt = root.path().join("subs.srt");
+    make_srt(&srt, "Ends at two seconds");
+    let cpl = create_with_timed_text(root.path(), 72, &srt, &srt);
+    assert!(cpl.contains("<MainSubtitle>") && cpl.contains(CCAP_OPEN_TAG));
+    assert_every_asset_lasts(&cpl, 72);
+}
+
+#[test]
+fn supplied_timed_text_xml_lasts_as_long_as_the_picture() {
+    let root = tempfile::tempdir().unwrap();
+    let srt = root.path().join("subs.srt");
+    make_srt(&srt, "Ends at two seconds");
+    let xml = root.path().join("subs.xml");
+    dcpwizard_core::subtitle::subtitle_file_to_dcst(&srt, 0, 72, "en", FPS, &font_options(), &xml)
+        .unwrap();
+    let cpl = create_with_timed_text(root.path(), 72, &xml, &xml);
+    assert!(cpl.contains("<MainSubtitle>") && cpl.contains(CCAP_OPEN_TAG));
+    assert_every_asset_lasts(&cpl, 72);
+}
+
+#[test]
+fn timed_text_that_runs_past_the_picture_is_cut_at_its_last_frame() {
+    let root = tempfile::tempdir().unwrap();
+    let srt = root.path().join("subs.srt");
+    make_srt(&srt, "Ends at two seconds");
+    // frame 28 ends at 1166.67 ms, which rounds up to a later millisecond
+    let cpl = create_with_timed_text(root.path(), 28, &srt, &srt);
+    assert_every_asset_lasts(&cpl, 28);
+}
+
 // Reel splitting must emit a ClosedCaption per reel, alongside the picture.
 #[test]
 fn multi_reel_carries_closed_captions() {
@@ -185,6 +262,7 @@ fn version_carries_closed_captions() {
         cpl.contains(CCAP_OPEN_TAG),
         "version CPL carries a ClosedCaption:\n{cpl}"
     );
+    assert_every_asset_lasts(&cpl, 24);
 }
 
 // A VF that adds a ccap track references the OV picture and ships one ccap MXF.
@@ -234,6 +312,7 @@ fn vf_adds_closed_caption_track() {
         cpl.contains(CCAP_OPEN_TAG),
         "VF CPL carries a ClosedCaption:\n{cpl}"
     );
+    assert_every_asset_lasts(&cpl, 24);
     let ccap_mxfs: Vec<String> = mxf_names(&vf)
         .into_iter()
         .filter(|n| n.starts_with("ccap_"))

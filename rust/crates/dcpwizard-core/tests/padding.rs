@@ -154,7 +154,7 @@ fn head_padding_shifts_srt_cues() {
         ),
         ..Default::default()
     };
-    dcpwizard_core::subtitle::subtitle_file_to_dcst(&srt, 2, "en", FPS, &opts, &dcst).unwrap();
+    dcpwizard_core::subtitle::subtitle_file_to_dcst(&srt, 2, 72, "en", FPS, &opts, &dcst).unwrap();
     let xml = std::fs::read_to_string(&dcst).unwrap();
     assert!(xml.contains("TimeIn=\"00:00:01:02\""), "shifted in: {xml}");
     assert!(
@@ -164,12 +164,10 @@ fn head_padding_shifts_srt_cues() {
 }
 
 #[test]
-fn head_padding_with_srt_shifts_subtitle_track_end() {
-    // integration: create a padded DCP with an SRT subtitle and confirm the
-    // subtitle track end moved later by the head offset (48 -> 50 frames).
+fn subtitle_track_spans_the_padded_picture() {
     let dir = tempfile::tempdir().unwrap();
     let content = dir.path().join("j2k");
-    make_content_frames(&content, 3);
+    make_content_frames(&content, 72);
     let srt = dir.path().join("in.srt");
     std::fs::write(&srt, "1\n00:00:01,000 --> 00:00:02,000\nHello\n").unwrap();
 
@@ -197,10 +195,12 @@ fn head_padding_with_srt_shifts_subtitle_track_end() {
     };
     assert_eq!(create_dcp(&config), 0);
     let cpl = read_cpl(&out);
-    // subtitle track ends at the shifted TimeOut: 2s + 2 frames = 50 frames
-    assert!(
-        cpl.contains("<Duration>50</Duration>"),
-        "subtitle Duration should reflect the 2-frame shift:\n{cpl}"
+    assert!(cpl.contains("<MainSubtitle>"), "{cpl}");
+    assert_eq!(
+        cpl.matches("<IntrinsicDuration>").count(),
+        cpl.matches("<IntrinsicDuration>74</IntrinsicDuration>")
+            .count(),
+        "every asset lasts 74 frames:\n{cpl}"
     );
 }
 

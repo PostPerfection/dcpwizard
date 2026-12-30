@@ -1064,7 +1064,7 @@ fn prepare_timed_text(
     prefix: &str,
     lang: &str,
     fps: u32,
-    fallback_duration: u64,
+    reel_frames: u64,
     opts: &crate::subtitle::SubtitleOptions,
     key_type: Option<crate::encrypt::KeyType>,
     vf_dir: &Path,
@@ -1084,7 +1084,7 @@ fn prepare_timed_text(
         input.to_path_buf()
     } else {
         let tmp = vf_dir.join(format!("{prefix}_{}.xml", uuid::Uuid::new_v4()));
-        match crate::subtitle::subtitle_file_to_dcst(input, 0, lang, fps, opts, &tmp) {
+        match crate::subtitle::subtitle_file_to_dcst(input, 0, reel_frames, lang, fps, opts, &tmp) {
             Ok(r) => resources = r,
             Err(e) => {
                 tracing::error!("{prefix} conversion failed: {e}");
@@ -1104,7 +1104,7 @@ fn prepare_timed_text(
         &vf_dir.join(&filename),
         fps,
         Some(*id.as_bytes()),
-        None,
+        reel_frames,
         key.as_ref().map(crate::reel::mxf_enc),
     );
     if let Some(tmp) = temp_dcst {
@@ -1127,17 +1127,12 @@ fn prepare_timed_text(
         }
     };
     let size = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
-    let duration = if track.duration > 0 {
-        track.duration
-    } else {
-        fallback_duration
-    };
     Some(NewAsset {
         id: track.uuid,
         filename,
         hash,
         size,
-        duration,
+        duration: track.duration,
         key: key.map(|k| k.info),
     })
 }

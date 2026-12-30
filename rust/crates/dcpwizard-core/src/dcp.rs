@@ -248,12 +248,14 @@ pub fn resolve_container(
 
 /// Wrap a timed-text input into an MXF: SRT/styled formats are converted to
 /// DCST (cues moved onto the packaged `timing`, fonts/PNGs embedded), a supplied
-/// SMPTE DCST is wrapped unchanged. Returns the track duration. Used for the
+/// SMPTE DCST is wrapped unchanged. Returns the track duration, which is the
+/// reel's. Used for the
 /// closed-caption track; the open subtitle path stays inline in create_dcp.
 fn wrap_timed_text_track(
     wrap: crate::mxf_wrap::MxfWrapConfig,
     lang: &str,
     timing: crate::subtitle::CueTiming,
+    reel_frames: u64,
     opts: &crate::subtitle::SubtitleOptions,
 ) -> Result<u64, String> {
     // temp DCST and staged resources land next to the output MXF
@@ -263,7 +265,15 @@ fn wrap_timed_text_track(
         .unwrap_or_else(|| std::path::Path::new("."));
     let kind = postkit::subtitle_formats::load::detect_subtitle_kind(&wrap.input_path)?;
     if kind == postkit::subtitle_formats::load::SubtitleInputKind::DcpXml {
-        return match crate::mxf_wrap::wrap_mxf_result(&wrap) {
+        return match crate::mxf_wrap::wrap_timed_text_resources(
+            &wrap.input_path,
+            &[],
+            &wrap.output_mxf,
+            wrap.frame_rate,
+            wrap.asset_uuid,
+            reel_frames,
+            wrap.encryption,
+        ) {
             Some(t) => Ok(t.duration),
             None => Err("Failed to wrap timed-text MXF".into()),
         };
@@ -272,6 +282,7 @@ fn wrap_timed_text_track(
     let prepared = match crate::subtitle::prepare_subtitle_track(
         &wrap.input_path,
         timing,
+        reel_frames,
         lang,
         wrap.frame_rate,
         opts,
@@ -286,7 +297,7 @@ fn wrap_timed_text_track(
         &wrap.output_mxf,
         wrap.frame_rate,
         wrap.asset_uuid,
-        None,
+        reel_frames,
         wrap.encryption,
     );
     let _ = std::fs::remove_file(&dcst_path);
@@ -909,16 +920,16 @@ pub fn create_dcp_with_progress(
         };
         let track = if kind == postkit::subtitle_formats::load::SubtitleInputKind::DcpXml {
             // preserve authored SMPTE XML unchanged (placement, styling, timing)
-            let wrap_config = crate::mxf_wrap::MxfWrapConfig {
-                input_path: subtitle_path.clone(),
-                output_mxf: subtitle_mxf_path.clone(),
-                mxf_type: crate::mxf_wrap::MxfType::TimedText,
-                frame_rate: fps,
-                encryption: subtitle_key.as_ref().map(crate::reel::mxf_enc),
-                mca_config: None,
-                asset_uuid: Some(*subtitle_uuid.as_bytes()),
-            };
-            match crate::mxf_wrap::wrap_mxf_result(&wrap_config) {
+            let wrapped = crate::mxf_wrap::wrap_timed_text_resources(
+                subtitle_path,
+                &[],
+                &subtitle_mxf_path,
+                fps,
+                Some(*subtitle_uuid.as_bytes()),
+                picture_duration,
+                subtitle_key.as_ref().map(crate::reel::mxf_enc),
+            );
+            match wrapped {
                 Some(t) => t,
                 None => {
                     return Err("Failed to wrap subtitle MXF".into());
@@ -933,6 +944,7 @@ pub fn create_dcp_with_progress(
             let prepared = match crate::subtitle::prepare_subtitle_track(
                 subtitle_path,
                 cue_timing,
+                picture_duration,
                 subtitle_lang,
                 fps,
                 &config.subtitle_opts,
@@ -949,7 +961,7 @@ pub fn create_dcp_with_progress(
                 &subtitle_mxf_path,
                 fps,
                 Some(*subtitle_uuid.as_bytes()),
-                None,
+                picture_duration,
                 subtitle_key.as_ref().map(crate::reel::mxf_enc),
             );
             // the DCST and any staged font now live inside the MXF
@@ -1006,6 +1018,7 @@ pub fn create_dcp_with_progress(
             },
             ccap_lang,
             cue_timing,
+            picture_duration,
             &config.subtitle_opts.for_closed_caption(),
         )?;
         has_ccap = true;

@@ -775,8 +775,30 @@ fn check_timed_text(plan: &CreatePlan) -> Result<(), String> {
         .filter(|path| path.exists())
     {
         crate::subtitle::check_timed_text_readable(path, plan.fps, plan.subtitle_font.as_deref())?;
+        check_supplied_xml_fits_the_picture(plan, path)?;
     }
     Ok(())
+}
+
+fn check_supplied_xml_fits_the_picture(plan: &CreatePlan, path: &Path) -> Result<(), String> {
+    use postkit::subtitle_formats::load::{SubtitleInputKind, detect_subtitle_kind};
+
+    if detect_subtitle_kind(path)? != SubtitleInputKind::DcpXml {
+        return Ok(());
+    }
+    let Some(picture_frames) = planned_picture_frames(plan) else {
+        return Ok(());
+    };
+    let xml = std::fs::read_to_string(path)
+        .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
+    let last_cue_end = postkit::subtitle_retime::subtitle_end_frame(&xml, f64::from(plan.fps));
+    match last_cue_end.map(u64::from) {
+        Some(end) if end > picture_frames => Err(format!(
+            "{} has a cue ending at frame {end}, past the picture's {picture_frames} frames",
+            path.display()
+        )),
+        _ => Ok(()),
+    }
 }
 
 fn check_additional_subtitle_languages(plan: &CreatePlan) -> Result<(), String> {
@@ -1175,6 +1197,40 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(check_markers(&unknown_length), Ok(()));
+    }
+
+    #[test]
+    fn supplied_xml_with_a_cue_past_the_picture_is_refused_before_the_encode() {
+        let dir = tempfile::tempdir().unwrap();
+        let codestreams = dir.path().join("j2k");
+        write_codestreams(&codestreams, 48, 2048, 1080);
+        let xml = dir.path().join("subs.xml");
+        let write_cue_ending_at = |time_out: &str| {
+            std::fs::write(
+                &xml,
+                format!(
+                    "<dcst:SubtitleReel xmlns:dcst=\"http://www.smpte-ra.org/schemas/428-7/2010/DCST\">\
+                     <dcst:Id>urn:uuid:8b3c1c0e-6f0f-4a53-9d0a-0c7d4a7c2f11</dcst:Id>\
+                     <dcst:TimeCodeRate>24</dcst:TimeCodeRate><dcst:SubtitleList><dcst:Font>\
+                     <dcst:Subtitle TimeIn=\"00:00:00:12\" TimeOut=\"{time_out}\">\
+                     <dcst:Text>Line</dcst:Text></dcst:Subtitle></dcst:Font>\
+                     </dcst:SubtitleList></dcst:SubtitleReel>"
+                ),
+            )
+            .unwrap();
+        };
+        let mut plan = plan_with_picture(codestreams);
+        plan.subtitle = Some(xml.clone());
+
+        write_cue_ending_at("00:00:02:00");
+        assert_eq!(check_timed_text(&plan), Ok(()));
+
+        write_cue_ending_at("00:00:02:01");
+        let error = check_timed_text(&plan).unwrap_err();
+        assert!(
+            error.contains("a cue ending at frame 49, past the picture's 48 frames"),
+            "{error}"
+        );
     }
 
     /// Filling only adds silence, so a source the packaged count cannot hold is

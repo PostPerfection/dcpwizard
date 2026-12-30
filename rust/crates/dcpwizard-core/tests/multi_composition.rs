@@ -135,6 +135,19 @@ fn distinct_compositions_share_pkl_not_essence_and_validate() {
     let p1 = picture_id(&found[1]);
     assert_ne!(p0, p1, "compositions have distinct picture essence");
 
+    let subtitled = found
+        .iter()
+        .map(|cpl| std::fs::read_to_string(cpl).unwrap())
+        .find(|xml| xml.contains("<MainSubtitle>"))
+        .expect("the subtitled composition");
+    assert!(
+        subtitled.matches("<IntrinsicDuration>").count()
+            == subtitled
+                .matches("<IntrinsicDuration>72</IntrinsicDuration>")
+                .count(),
+        "every asset lasts 72 frames: {subtitled}"
+    );
+
     // exactly one PKL
     let pkl_count = std::fs::read_dir(&out)
         .unwrap()

@@ -480,7 +480,6 @@ pub fn create_versioned_dcp(config: &DcpConfig, versions: &[VersionSpec]) -> i32
         let mut cpl_reels = Vec::with_capacity(ranges.len());
         let mut bundle_keys: Vec<ContentKey> = Vec::new();
         for (i, (range, ess)) in ranges.iter().zip(&essences).enumerate() {
-            let reel_duration_frames = ess.reel_frames as u32;
             // sound: own audio overrides the shared base sound
             let (sound_uuid, sound_key_id, sound_key_info) = match own_audio.as_ref() {
                 Some((src, info)) => {
@@ -515,6 +514,7 @@ pub fn create_versioned_dcp(config: &DcpConfig, versions: &[VersionSpec]) -> i32
                     version.subtitle.as_ref().unwrap(),
                     config,
                     fps,
+                    ess.reel_frames,
                     &mut pkl_entries,
                     &mut am_entries,
                 ) {
@@ -539,7 +539,7 @@ pub fn create_versioned_dcp(config: &DcpConfig, versions: &[VersionSpec]) -> i32
                     config,
                     &config.subtitle_opts,
                     fps,
-                    Some(reel_duration_frames),
+                    ess.reel_frames,
                     &mut pkl_entries,
                     &mut am_entries,
                     &mut temps,
@@ -561,6 +561,7 @@ pub fn create_versioned_dcp(config: &DcpConfig, versions: &[VersionSpec]) -> i32
                     version.ccap.as_ref().unwrap(),
                     config,
                     fps,
+                    ess.reel_frames,
                     &mut pkl_entries,
                     &mut am_entries,
                 ) {
@@ -585,7 +586,7 @@ pub fn create_versioned_dcp(config: &DcpConfig, versions: &[VersionSpec]) -> i32
                     config,
                     &config.subtitle_opts.for_closed_caption(),
                     fps,
-                    Some(reel_duration_frames),
+                    ess.reel_frames,
                     &mut pkl_entries,
                     &mut am_entries,
                     &mut temps,
@@ -875,7 +876,7 @@ pub(crate) fn wrap_subtitle_cues(
     config: &DcpConfig,
     opts: &crate::subtitle::SubtitleOptions,
     fps: u32,
-    duration_frames: Option<u32>,
+    reel_frames: u64,
     pkl: &mut Vec<crate::pkl::PklEntry>,
     am: &mut Vec<crate::assetmap::AssetMapEntry>,
     temps: &mut Vec<PathBuf>,
@@ -898,7 +899,7 @@ pub(crate) fn wrap_subtitle_cues(
         &path,
         fps,
         Some(*uuid.as_bytes()),
-        duration_frames,
+        reel_frames,
         key.as_ref().map(crate::reel::mxf_enc),
     );
     temps.push(dcst);
@@ -930,6 +931,7 @@ pub(crate) fn wrap_subtitle_xml(
     xml_path: &Path,
     config: &DcpConfig,
     fps: u32,
+    reel_frames: u64,
     pkl: &mut Vec<crate::pkl::PklEntry>,
     am: &mut Vec<crate::assetmap::AssetMapEntry>,
 ) -> Result<WrappedTimedText, ()> {
@@ -937,15 +939,15 @@ pub(crate) fn wrap_subtitle_xml(
     let name = format!("{prefix}_{uuid}.mxf");
     let path = config.output_dir.join(&name);
     let key = mint_key(config, KeyType::Mdsk, &uuid.to_string())?;
-    let wrapped = crate::mxf_wrap::wrap_mxf_result(&crate::mxf_wrap::MxfWrapConfig {
-        input_path: xml_path.to_path_buf(),
-        output_mxf: path.clone(),
-        mxf_type: crate::mxf_wrap::MxfType::TimedText,
-        frame_rate: fps,
-        encryption: key.as_ref().map(crate::reel::mxf_enc),
-        mca_config: None,
-        asset_uuid: Some(*uuid.as_bytes()),
-    });
+    let wrapped = crate::mxf_wrap::wrap_timed_text_resources(
+        xml_path,
+        &[],
+        &path,
+        fps,
+        Some(*uuid.as_bytes()),
+        reel_frames,
+        key.as_ref().map(crate::reel::mxf_enc),
+    );
     let Some(track) = wrapped else {
         tracing::error!("Failed to wrap {prefix} MXF");
         return Err(());
