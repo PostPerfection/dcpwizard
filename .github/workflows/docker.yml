@@ -38,8 +38,8 @@ jobs:
           mkdir -p work && chmod 777 work
           docker run --rm -v "$PWD/work:/data" --entrypoint sh dcpwizard:ci -c '
             set -e
-            ffmpeg -v error -f lavfi -i testsrc2=size=2048x1080:rate=24 -frames:v 12 -pix_fmt yuv420p /data/clip.mp4
-            ffmpeg -v error -f lavfi -i anullsrc=r=48000:cl=stereo -t 0.5 /data/clip.wav
+            ffmpeg -v error -f lavfi -i testsrc2=size=2048x1080:rate=24 -frames:v 24 -pix_fmt yuv420p /data/clip.mp4
+            ffmpeg -v error -f lavfi -i anullsrc=r=48000:cl=stereo -t 1 /data/clip.wav
             dcpwizard create --title DockerCi --video /data/clip.mp4 --audio /data/clip.wav --output /data/out
           '
           test -f work/out/DockerCi/ASSETMAP.xml
