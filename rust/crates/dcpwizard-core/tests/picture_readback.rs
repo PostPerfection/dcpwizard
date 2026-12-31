@@ -17,7 +17,7 @@ const HEIGHT: u32 = 1080;
 const WIDTH_4K: u32 = 4096;
 const HEIGHT_4K: u32 = 2160;
 const FPS: u32 = 24;
-const FRAMES: usize = 4;
+const FRAMES: usize = 24;
 
 /// Pure Rec.709 red at full 16-bit scale, the source the DCDM transform is fed.
 const SOURCE_RED: [u16; 3] = [65535, 0, 0];

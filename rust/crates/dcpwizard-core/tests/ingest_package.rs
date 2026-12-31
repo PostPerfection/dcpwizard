@@ -160,7 +160,7 @@ fn repackage_declares_present_mxf_omitted_from_assetmap() {
 #[test]
 fn ingest_in_place_leaves_a_package_that_verifies() {
     const FRAME_RATE: u32 = 24;
-    const FRAME_COUNT: usize = 3;
+    const FRAME_COUNT: usize = 24;
     const WIDTH: u32 = 2048;
     const HEIGHT: u32 = 1080;
     let dir = tempfile::tempdir().unwrap();
@@ -174,7 +174,7 @@ fn ingest_in_place_leaves_a_package_that_verifies() {
     std::fs::remove_file(&seed).unwrap();
     let package = dir.path().join("package");
     let config = DcpConfig {
-        title: "Ingest Verify".into(),
+        title: "Ingest & Verify".into(),
         frame_rate_num: FRAME_RATE,
         frame_rate_den: 1,
         output_dir: package.clone(),

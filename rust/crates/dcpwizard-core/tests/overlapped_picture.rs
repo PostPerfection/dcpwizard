@@ -13,7 +13,7 @@ use std::sync::atomic::AtomicBool;
 
 const WIDTH: u32 = 2048;
 const HEIGHT: u32 = 1080;
-const FRAMES: u64 = 4;
+const FRAMES: u64 = 24;
 const FPS: u32 = 24;
 const PART_WRITTEN_PICTURE: &str = "picture_00000000-0000-0000-0000-000000000001.mxf.part";
 const FINISHED_PICTURE: &str = "picture_00000000-0000-0000-0000-000000000002.mxf";

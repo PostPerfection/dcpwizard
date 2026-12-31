@@ -125,14 +125,14 @@ fn combine_two_dcps_validates_and_keeps_both_cpls() {
         root.path(),
         "a",
         "Alpha Movie",
-        3,
+        24,
         dcpwizard_core::Standard::Smpte,
     );
     let b = make_dcp(
         root.path(),
         "b",
         "Bravo Movie",
-        4,
+        30,
         dcpwizard_core::Standard::Smpte,
     );
 
@@ -184,7 +184,13 @@ fn combine_two_dcps_validates_and_keeps_both_cpls() {
 #[test]
 fn combine_dedupes_identical_assets() {
     let root = tempfile::tempdir().unwrap();
-    let a = make_dcp(root.path(), "a", "Solo", 3, dcpwizard_core::Standard::Smpte);
+    let a = make_dcp(
+        root.path(),
+        "a",
+        "Solo",
+        24,
+        dcpwizard_core::Standard::Smpte,
+    );
 
     // combining a DCP with itself: every id repeats with an identical hash
     let out = root.path().join("combined");
@@ -221,13 +227,54 @@ fn combine_dedupes_identical_assets() {
 }
 
 #[test]
+fn combine_keeps_lower_case_packing_lists_and_an_escaped_title() {
+    let root = tempfile::tempdir().unwrap();
+    let a = make_dcp(
+        root.path(),
+        "a",
+        "Salt & Pepper",
+        48,
+        dcpwizard_core::Standard::Smpte,
+    );
+    let pkl = std::fs::read_dir(&a)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|p| p.file_name().unwrap().to_string_lossy().starts_with("PKL_"))
+        .expect("the packing list");
+    let old_name = pkl.file_name().unwrap().to_string_lossy().into_owned();
+    let new_name = old_name.replace("PKL_", "pkl_");
+    std::fs::rename(&pkl, a.join(&new_name)).unwrap();
+    let assetmap = read_assetmap(&a).replace(&old_name, &new_name);
+    std::fs::write(a.join("ASSETMAP.xml"), assetmap).unwrap();
+
+    for separate_pkls in [false, true] {
+        let out = root.path().join(format!("combined_{separate_pkls}"));
+        let config = CombineConfig {
+            inputs: vec![a.clone()],
+            output_dir: out.clone(),
+            separate_pkls,
+            sort: false,
+            annotation: None,
+            signer: None,
+        };
+        assert_eq!(combine(&config), 0);
+        assert!(
+            read_assetmap(&out).contains("<PackingList>true</PackingList>"),
+            "the ASSETMAP lists a packing list"
+        );
+        let result = dcpwizard_core::verify::verify_dcp(&out);
+        assert!(result.valid, "dcpdoctor errors: {:?}", result.errors);
+    }
+}
+
+#[test]
 fn combine_rejects_id_clash() {
     let root = tempfile::tempdir().unwrap();
     let a = make_dcp(
         root.path(),
         "a",
         "Clash A",
-        3,
+        24,
         dcpwizard_core::Standard::Smpte,
     );
     // b is a copy of a, so it shares every asset id
@@ -282,14 +329,14 @@ fn combine_separate_pkls_keeps_each_input_pkl() {
         root.path(),
         "a",
         "Alpha",
-        3,
+        24,
         dcpwizard_core::Standard::Smpte,
     );
     let b = make_dcp(
         root.path(),
         "b",
         "Bravo",
-        3,
+        24,
         dcpwizard_core::Standard::Smpte,
     );
 
@@ -326,12 +373,18 @@ fn combine_separate_pkls_keeps_each_input_pkl() {
 fn combine_sort_orders_cpls_and_sets_annotation() {
     let root = tempfile::tempdir().unwrap();
     // input order is Zeta then Alpha; --sort must list Alpha first
-    let z = make_dcp(root.path(), "z", "Zeta", 3, dcpwizard_core::Standard::Smpte);
+    let z = make_dcp(
+        root.path(),
+        "z",
+        "Zeta",
+        24,
+        dcpwizard_core::Standard::Smpte,
+    );
     let al = make_dcp(
         root.path(),
         "al",
         "Alpha",
-        3,
+        24,
         dcpwizard_core::Standard::Smpte,
     );
 
@@ -380,14 +433,14 @@ fn combine_interop_volume_validates_clean() {
         root.path(),
         "a",
         "Interop A",
-        3,
+        24,
         dcpwizard_core::Standard::Interop,
     );
     let b = make_dcp(
         root.path(),
         "b",
         "Interop B",
-        3,
+        24,
         dcpwizard_core::Standard::Interop,
     );
 

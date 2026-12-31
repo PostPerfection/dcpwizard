@@ -13,7 +13,7 @@ mod iab_frames;
 const FPS: u32 = 24;
 const WIDTH: u32 = 2048;
 const HEIGHT: u32 = 1080;
-const FRAMES: usize = 4;
+const FRAMES: usize = 24;
 const SRT: &str = "1\n00:00:00,100 --> 00:00:00,150\nHello\n\n";
 
 /// Schema fault this package has with or without encryption: postkit's KDM

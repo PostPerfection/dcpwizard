@@ -218,6 +218,18 @@ fn decrypt_dcp_inner(config: &DcpDecryptConfig) -> Result<usize, String> {
         }
     }
 
+    let mut pkl_entries: Vec<crate::pkl::PklEntry> = shipped
+        .iter()
+        .map(|a| crate::pkl::PklEntry {
+            id: a.id.clone(),
+            asset_type: "application/mxf".into(),
+            file: config.output_dir.join(&a.filename),
+            hash: a.hash.clone(),
+            size: a.size,
+        })
+        .collect();
+    crate::cpl::copy_packing_list_hashes(&mut cpl_reels, &pkl_entries);
+
     // ── CPL (new id: KeyIds are removed, so the bytes always change) ─────
     let cpl_uuid = uuid::Uuid::new_v4().to_string();
     let out_cpl_path = config.output_dir.join(format!("CPL_{cpl_uuid}.xml"));
@@ -250,24 +262,25 @@ fn decrypt_dcp_inner(config: &DcpDecryptConfig) -> Result<usize, String> {
     let cpl_size = std::fs::metadata(&out_cpl_path)
         .map(|m| m.len())
         .unwrap_or(0);
-    let mut pkl_entries = vec![crate::pkl::PklEntry {
-        id: cpl_uuid.clone(),
-        asset_type: "text/xml".into(),
-        file: out_cpl_path.clone(),
-        hash: cpl_hash,
-        size: cpl_size,
-    }];
-    for a in &shipped {
-        pkl_entries.push(crate::pkl::PklEntry {
-            id: a.id.clone(),
-            asset_type: "application/mxf".into(),
-            file: config.output_dir.join(&a.filename),
-            hash: a.hash.clone(),
-            size: a.size,
-        });
-    }
+    pkl_entries.insert(
+        0,
+        crate::pkl::PklEntry {
+            id: cpl_uuid.clone(),
+            asset_type: "text/xml".into(),
+            file: out_cpl_path.clone(),
+            hash: cpl_hash,
+            size: cpl_size,
+        },
+    );
     let pkl_path = config.output_dir.join(format!("PKL_{pkl_uuid}.xml"));
-    if crate::pkl::generate_pkl(&pkl_entries, &pkl_uuid, standard, None, &pkl_path) != 0 {
+    if crate::pkl::generate_pkl(
+        &pkl_entries,
+        &pkl_uuid,
+        standard,
+        Some(&cpl_config.title),
+        &pkl_path,
+    ) != 0
+    {
         return Err("failed to generate PKL".into());
     }
 

@@ -90,6 +90,7 @@ pub fn list_cpls(dcp_dir: &Path) -> Vec<CplEntry> {
                 {
                     let title = extract_xml_value(&file_content, "ContentTitleText")
                         .or_else(|| extract_xml_value(&file_content, "ContentTitle"))
+                        .map(|title| crate::subtitle_extract::unescape_xml(&title))
                         .unwrap_or_default();
                     let kind = extract_xml_value(&file_content, "ContentKind").unwrap_or_default();
 
@@ -676,7 +677,7 @@ pub fn create_multi_composition(config: &DcpConfig, comps: &[CompositionSpec]) -
             .unwrap_or(config.content_type)
             .as_cpl_kind()
             .to_string();
-        let reel = crate::cpl::CplReel {
+        let mut reels = vec![crate::cpl::CplReel {
             reel_id: uuid::Uuid::new_v4().to_string(),
             picture_id: picture_uuid.to_string(),
             picture_width: geometry.stored_width,
@@ -706,13 +707,14 @@ pub fn create_multi_composition(config: &DcpConfig, comps: &[CompositionSpec]) -
             aux_data: None,
             markers: crate::markers::default_markers(total),
             ..Default::default()
-        };
+        }];
+        crate::cpl::copy_packing_list_hashes(&mut reels, &pkl_entries);
         let cpl_uuid = uuid::Uuid::new_v4().to_string();
         let cpl_path = config.output_dir.join(format!("CPL_{cpl_uuid}.xml"));
         let cpl_config = crate::cpl::CplConfig {
             title: comp.title.clone(),
             content_kind,
-            reels: vec![reel],
+            reels,
             standard: config.standard,
             main_sound,
             ..Default::default()
@@ -753,7 +755,14 @@ pub fn create_multi_composition(config: &DcpConfig, comps: &[CompositionSpec]) -
     // ── one PKL, one ASSETMAP over every asset ──
     let pkl_uuid = uuid::Uuid::new_v4().to_string();
     let pkl_path = config.output_dir.join(format!("PKL_{pkl_uuid}.xml"));
-    if crate::pkl::generate_pkl(&pkl_entries, &pkl_uuid, config.standard, None, &pkl_path) != 0 {
+    if crate::pkl::generate_pkl(
+        &pkl_entries,
+        &pkl_uuid,
+        config.standard,
+        crate::versions::only_cpl_title(&cpl_bundles),
+        &pkl_path,
+    ) != 0
+    {
         tracing::error!("Failed to generate PKL");
         cleanup(&temps);
         return -1;

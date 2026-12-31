@@ -231,7 +231,7 @@ fn dcp_with_the_accessibility_tracks() -> std::path::PathBuf {
         let video = dir.path().join("source.mp4");
         write_test_video(&video, 2048, 1080);
         let audio = dir.path().join("source.wav");
-        write_wav(&audio, 8, &vec![0; 8 * 12_000]);
+        write_wav(&audio, 8, &vec![0; 8 * 48_000]);
         let captions = dir.path().join("captions.srt");
         write_subtitle(&captions, "00:00:00,000", "00:00:00,200", "hello");
 
@@ -628,8 +628,8 @@ fn create_rejects_a_key_that_does_not_match_the_certificate() {
 
 // ── create raster fitting ───────────────────────────────────────────────────
 
-/// A few frames of colour bars at `width`x`height`, 24 fps, as an mp4.
-const TEST_VIDEO_SECONDS: f64 = 0.25;
+/// One second of colour bars at `width`x`height`, 24 fps, as an mp4.
+const TEST_VIDEO_SECONDS: f64 = 1.0;
 // a shorter reel raises the short reel hint
 const HINT_FREE_VIDEO_SECONDS: f64 = 5.0;
 
@@ -998,7 +998,7 @@ fn create_writes_the_picture_mxf_while_it_encodes() {
         .assert()
         .success()
         .stdout(predicate::str::contains(
-            "6 frames, written during the encode",
+            "24 frames, written during the encode",
         ));
 }
 
@@ -1009,7 +1009,7 @@ const BANDWIDTH_OVER_THE_DCI_CAP_MBPS: u32 = 300;
 const TARGET_OVER_THE_DCI_CAP: u64 = 1_562_500;
 /// DCI DCSS 4.3.1 at 24 fps.
 const DCI_CODESTREAM_BYTE_CAP: u64 = 1_302_083;
-const NOISE_FRAMES: u32 = 3;
+const NOISE_FRAMES: u32 = 24;
 
 /// Noise from a fixed seed, which no wavelet compresses, so every codestream
 /// runs to whatever budget the encoder is given.

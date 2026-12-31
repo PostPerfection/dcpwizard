@@ -782,6 +782,27 @@ pub fn create_vf_with_keys(
         },
     };
 
+    let mut pkl_entries: Vec<crate::pkl::PklEntry> = new_assets
+        .iter()
+        .map(|a| crate::pkl::PklEntry {
+            id: a.id.clone(),
+            asset_type: "application/mxf".into(),
+            file: vf_dir.join(&a.filename),
+            hash: a.hash.clone(),
+            size: a.size,
+        })
+        .collect();
+    let ov_entries = crate::ingest_package::parse_existing_pkls(&config.ov_dir)
+        .into_iter()
+        .map(|(id, asset)| crate::pkl::PklEntry {
+            id,
+            hash: asset.hash,
+            ..Default::default()
+        });
+    let referenced_entries: Vec<crate::pkl::PklEntry> =
+        pkl_entries.iter().cloned().chain(ov_entries).collect();
+    crate::cpl::copy_packing_list_hashes(&mut cpl_reels, &referenced_entries);
+
     // ── Write CPL via the shared postkit writer, then mark it supplemental ──
     let cpl_uuid = uuid::Uuid::new_v4().to_string();
     let cpl_path = vf_dir.join(format!("CPL_{cpl_uuid}.xml"));
@@ -810,24 +831,25 @@ pub fn create_vf_with_keys(
     let pkl_uuid = uuid::Uuid::new_v4().to_string();
     let cpl_hash = crate::hash::hash_file(&cpl_path).unwrap_or_default();
     let cpl_size = std::fs::metadata(&cpl_path).map(|m| m.len()).unwrap_or(0);
-    let mut pkl_entries = vec![crate::pkl::PklEntry {
-        id: cpl_uuid.clone(),
-        asset_type: "text/xml".into(),
-        file: cpl_path.clone(),
-        hash: cpl_hash,
-        size: cpl_size,
-    }];
-    for a in &new_assets {
-        pkl_entries.push(crate::pkl::PklEntry {
-            id: a.id.clone(),
-            asset_type: "application/mxf".into(),
-            file: vf_dir.join(&a.filename),
-            hash: a.hash.clone(),
-            size: a.size,
-        });
-    }
+    pkl_entries.insert(
+        0,
+        crate::pkl::PklEntry {
+            id: cpl_uuid.clone(),
+            asset_type: "text/xml".into(),
+            file: cpl_path.clone(),
+            hash: cpl_hash,
+            size: cpl_size,
+        },
+    );
     let pkl_path = vf_dir.join(format!("PKL_{pkl_uuid}.xml"));
-    if crate::pkl::generate_pkl(&pkl_entries, &pkl_uuid, standard, None, &pkl_path) != 0 {
+    if crate::pkl::generate_pkl(
+        &pkl_entries,
+        &pkl_uuid,
+        standard,
+        Some(&cpl_config.title),
+        &pkl_path,
+    ) != 0
+    {
         tracing::error!("Failed to generate VF PKL");
         return Err(VfNotCreated);
     }
@@ -1188,6 +1210,7 @@ mod tests {
     use super::*;
 
     const PIC_ID: &str = "11111111-1111-1111-1111-111111111111";
+    const PIC_HASH: &str = "b3YtcGljdHVyZS1oYXNo";
     const SND_ID: &str = "22222222-2222-2222-2222-222222222222";
     const CPL_ID: &str = "33333333-3333-3333-3333-333333333333";
     const PKL_ID: &str = "44444444-4444-4444-4444-444444444444";
@@ -1198,7 +1221,7 @@ mod tests {
             r#"<?xml version="1.0" encoding="UTF-8"?>
 <CompositionPlaylist xmlns="http://www.smpte-ra.org/schemas/429-7/2006/CPL">
   <Id>urn:uuid:{CPL_ID}</Id>
-  <ContentTitleText>OV Movie</ContentTitleText>
+  <ContentTitleText>OV &amp; Movie</ContentTitleText>
   <IssueDate>2026-01-01T00:00:00+00:00</IssueDate>
   <ContentKind>feature</ContentKind>
   <ReelList>
@@ -1225,11 +1248,17 @@ mod tests {
         );
         std::fs::write(dir.join(format!("CPL_{CPL_ID}.xml")), cpl).unwrap();
         std::fs::write(
-            dir.join(format!("PKL_{PKL_ID}.xml")),
+            dir.join(format!("pkl_{PKL_ID}.xml")),
             format!(
                 r#"<?xml version="1.0" encoding="UTF-8"?>
 <PackingList xmlns="http://www.smpte-ra.org/schemas/429-8/2007/PKL">
   <Id>urn:uuid:{PKL_ID}</Id>
+  <AssetList>
+    <Asset>
+      <Id>urn:uuid:{PIC_ID}</Id>
+      <Hash>{PIC_HASH}</Hash>
+    </Asset>
+  </AssetList>
 </PackingList>
 "#
             ),
@@ -1243,7 +1272,7 @@ mod tests {
     <Asset>
       <Id>urn:uuid:{PKL_ID}</Id>
       <PackingList>true</PackingList>
-      <ChunkList><Chunk><Path>PKL_{PKL_ID}.xml</Path></Chunk></ChunkList>
+      <ChunkList><Chunk><Path>pkl_{PKL_ID}.xml</Path></Chunk></ChunkList>
     </Asset>
     <Asset>
       <Id>urn:uuid:{CPL_ID}</Id>
@@ -1378,10 +1407,25 @@ mod tests {
             "CPL must reference the new sound's real id"
         );
         assert!(pkl.contains(&new_id), "PKL must declare the new sound");
+        let sound_hash = crate::hash::hash_file(&vf.join(&mxf)).unwrap();
+        for list in [&cpl, &pkl] {
+            assert!(
+                list.contains(&format!("<Hash>{sound_hash}</Hash>")),
+                "{list}"
+            );
+        }
+        assert!(
+            pkl.contains("<AnnotationText>OV &amp; Movie_VF</AnnotationText>"),
+            "{pkl}"
+        );
         assert!(am.contains(&new_id), "ASSETMAP must declare the new sound");
 
         // Unchanged picture: referenced from the OV, not shipped/declared here.
         assert!(cpl.contains(PIC_ID), "CPL must still reference OV picture");
+        assert!(
+            cpl.contains(&format!("<Hash>{PIC_HASH}</Hash>")),
+            "the OV picture has the hash of the OV's packing list: {cpl}"
+        );
         assert!(
             !am.contains(PIC_ID),
             "ASSETMAP must not list the unchanged OV picture"

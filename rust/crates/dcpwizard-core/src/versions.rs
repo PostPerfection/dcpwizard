@@ -630,6 +630,7 @@ pub fn create_versioned_dcp(config: &DcpConfig, versions: &[VersionSpec]) -> i32
             Some(markers) => cpl_reels[0].markers = markers.clone(),
             None => crate::cpl::apply_default_markers(&mut cpl_reels),
         }
+        crate::cpl::copy_packing_list_hashes(&mut cpl_reels, &pkl_entries);
 
         // sound layout for this version's CompositionMetadataAsset
         let main_sound = own_audio
@@ -692,7 +693,14 @@ pub fn create_versioned_dcp(config: &DcpConfig, versions: &[VersionSpec]) -> i32
     // ── one PKL, one ASSETMAP over every asset ──
     let pkl_uuid = uuid::Uuid::new_v4().to_string();
     let pkl_path = config.output_dir.join(format!("PKL_{pkl_uuid}.xml"));
-    if crate::pkl::generate_pkl(&pkl_entries, &pkl_uuid, config.standard, None, &pkl_path) != 0 {
+    if crate::pkl::generate_pkl(
+        &pkl_entries,
+        &pkl_uuid,
+        config.standard,
+        only_cpl_title(&cpl_bundles),
+        &pkl_path,
+    ) != 0
+    {
         tracing::error!("Failed to generate PKL");
         cleanup(&temps);
         return -1;
@@ -985,6 +993,13 @@ pub(crate) fn mint_key(
             tracing::error!("content key generation failed: {e}");
             Err(())
         }
+    }
+}
+
+pub(crate) fn only_cpl_title(cpl_bundles: &[(String, String, Vec<ContentKey>)]) -> Option<&str> {
+    match cpl_bundles {
+        [(_, title, _)] => Some(title),
+        _ => None,
     }
 }
 

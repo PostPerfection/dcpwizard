@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 const FPS: u32 = 24;
 const WIDTH: u32 = 2048;
 const HEIGHT: u32 = 1080;
-const FRAMES: usize = 8;
+const FRAMES: usize = 24;
 const CLIP_FRAMES: u32 = 24;
 const SAMPLE_RATE: u32 = 48_000;
 

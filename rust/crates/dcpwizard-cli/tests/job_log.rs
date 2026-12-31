@@ -9,7 +9,7 @@ use tempfile::TempDir;
 const WIDTH: u32 = 2048;
 const HEIGHT: u32 = 1080;
 const FRAME_RATE: u32 = 24;
-const FRAMES: u32 = 3;
+const FRAMES: u32 = 24;
 const TITLE: &str = "Job Log";
 const LOG_NAME_INSIDE_THE_PACKAGE: &str = "dcpwizard.log";
 const FOREIGN_FILE_CODE: &str = "foreign_file_in_package";

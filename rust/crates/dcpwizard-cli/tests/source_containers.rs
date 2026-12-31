@@ -4,7 +4,7 @@ use tempfile::TempDir;
 
 const WIDTH: u32 = 2048;
 const HEIGHT: u32 = 1080;
-const FRAMES: usize = 3;
+const FRAMES: usize = 24;
 const FRAME_RATE: u32 = 24;
 const DCI_PRECISION_BITS: u8 = 12;
 const DCI_COMPONENTS: usize = 3;

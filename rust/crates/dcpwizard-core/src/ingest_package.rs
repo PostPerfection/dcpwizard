@@ -139,7 +139,18 @@ pub fn ingest_package(dir: &Path, signer: Option<&crate::package_signature::Pack
 
     let pkl_uuid = uuid::Uuid::new_v4().to_string();
     let pkl_path = dir.join(format!("PKL_{pkl_uuid}.xml"));
-    if crate::pkl::generate_pkl(&pkl_entries, &pkl_uuid, standard, None, &pkl_path) != 0 {
+    let only_cpl_title = match cpl_files.as_slice() {
+        [cpl] => read_cpl_title(cpl),
+        _ => None,
+    };
+    if crate::pkl::generate_pkl(
+        &pkl_entries,
+        &pkl_uuid,
+        standard,
+        only_cpl_title.as_deref(),
+        &pkl_path,
+    ) != 0
+    {
         tracing::error!("failed to write PKL");
         return -1;
     }
@@ -230,8 +241,8 @@ fn read_mxf_asset_uuid(path: &Path) -> Result<String, String> {
 }
 
 /// Asset metadata carried over from an existing PKL.
-struct OldAsset {
-    hash: String,
+pub(crate) struct OldAsset {
+    pub(crate) hash: String,
     size: u64,
     asset_type: String,
 }
@@ -290,6 +301,11 @@ fn read_cpl_id(path: &Path) -> Option<String> {
     uuids_in(&content).into_iter().next()
 }
 
+pub(crate) fn read_cpl_title(path: &Path) -> Option<String> {
+    let content = std::fs::read_to_string(path).ok()?;
+    tag(&content, "ContentTitleText").map(|title| crate::subtitle_extract::unescape_xml(&title))
+}
+
 /// Every bare UUID following a `urn:uuid:` prefix in `text`, in order.
 pub(crate) fn uuids_in(text: &str) -> Vec<String> {
     let mut out = Vec::new();
@@ -306,7 +322,7 @@ pub(crate) fn uuids_in(text: &str) -> Vec<String> {
     out
 }
 
-fn parse_existing_pkls(dir: &Path) -> HashMap<String, OldAsset> {
+pub(crate) fn parse_existing_pkls(dir: &Path) -> HashMap<String, OldAsset> {
     let mut map = HashMap::new();
     let Ok(entries) = std::fs::read_dir(dir) else {
         return map;
@@ -384,8 +400,9 @@ fn remove_existing_packaging(dir: &Path) -> Vec<String> {
     removed
 }
 
-fn is_pkl_name(name: &str) -> bool {
-    name.starts_with("PKL") && name.ends_with(".xml")
+pub(crate) fn is_pkl_name(name: &str) -> bool {
+    let name = name.to_ascii_lowercase();
+    name.starts_with("pkl") && name.ends_with(".xml")
 }
 
 fn is_packaging_file(name: &str) -> bool {

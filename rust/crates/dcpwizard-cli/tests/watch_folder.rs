@@ -137,7 +137,7 @@ fn make_test_video(directory: &Path, file_name: &str) -> PathBuf {
         "-i",
         "testsrc2=size=2048x1080:rate=24",
         "-frames:v",
-        "12",
+        "24",
         "-pix_fmt",
         "yuv420p",
         path.to_str().unwrap(),
@@ -153,7 +153,7 @@ fn make_silent_wav(directory: &Path, file_name: &str) -> PathBuf {
         "-i",
         "anullsrc=r=48000:cl=stereo",
         "-t",
-        "0.5",
+        "1",
         // DCI sound is 24-bit PCM, and anullsrc defaults to 16
         "-c:a",
         "pcm_s24le",

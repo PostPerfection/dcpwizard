@@ -74,13 +74,13 @@ fn a_single_reel_conform_signs_the_dcp_it_moves_out() {
     let root = tempfile::tempdir().unwrap();
     let media = root.path().join("media");
     std::fs::create_dir_all(&media).unwrap();
-    make_clip(&media.join("REEL001.mov"), 8);
+    make_clip(&media.join("REEL001.mov"), 32);
 
     let edl = root.path().join("cut.edl");
     std::fs::write(
         &edl,
         "TITLE: Conform Signed\nFCM: NON-DROP FRAME\n\n\
-         001  REEL001  V  C        00:00:00:00 00:00:00:06 00:00:00:00 00:00:00:06\n",
+         001  REEL001  V  C        00:00:00:00 00:00:01:00 00:00:00:00 00:00:01:00\n",
     )
     .unwrap();
 
@@ -107,15 +107,15 @@ fn a_multi_reel_conform_signs_the_assembled_cpl() {
     let root = tempfile::tempdir().unwrap();
     let media = root.path().join("media");
     std::fs::create_dir_all(&media).unwrap();
-    make_clip(&media.join("REEL001.mov"), 8);
-    make_clip(&media.join("REEL002.mov"), 8);
+    make_clip(&media.join("REEL001.mov"), 32);
+    make_clip(&media.join("REEL002.mov"), 32);
 
     let edl = root.path().join("cut.edl");
     std::fs::write(
         &edl,
         "TITLE: Conform Signed Multi\nFCM: NON-DROP FRAME\n\n\
-         001  REEL001  V  C        00:00:00:00 00:00:00:06 00:00:00:00 00:00:00:06\n\
-         002  REEL002  V  C        00:00:00:00 00:00:00:06 00:00:00:06 00:00:00:12\n",
+         001  REEL001  V  C        00:00:00:00 00:00:01:00 00:00:00:00 00:00:01:00\n\
+         002  REEL002  V  C        00:00:00:00 00:00:01:00 00:00:01:00 00:00:02:00\n",
     )
     .unwrap();
 
@@ -145,13 +145,13 @@ fn an_unusable_signer_fails_before_encoding() {
     let root = tempfile::tempdir().unwrap();
     let media = root.path().join("media");
     std::fs::create_dir_all(&media).unwrap();
-    make_clip(&media.join("REEL001.mov"), 8);
+    make_clip(&media.join("REEL001.mov"), 32);
 
     let edl = root.path().join("cut.edl");
     std::fs::write(
         &edl,
         "TITLE: Conform Bad Signer\nFCM: NON-DROP FRAME\n\n\
-         001  REEL001  V  C        00:00:00:00 00:00:00:06 00:00:00:00 00:00:00:06\n",
+         001  REEL001  V  C        00:00:00:00 00:00:01:00 00:00:00:00 00:00:01:00\n",
     )
     .unwrap();
 
@@ -180,16 +180,16 @@ fn two_reel_edl_conforms_to_a_dcp() {
     let root = tempfile::tempdir().unwrap();
     let media = root.path().join("media");
     std::fs::create_dir_all(&media).unwrap();
-    make_clip(&media.join("REEL001.mov"), 8);
-    make_clip(&media.join("REEL002.mov"), 8);
+    make_clip(&media.join("REEL001.mov"), 32);
+    make_clip(&media.join("REEL002.mov"), 32);
 
-    // two video reels, each trimmed to source frames 0..6
+    // two video reels, each trimmed to source frames 0..24
     let edl = root.path().join("cut.edl");
     std::fs::write(
         &edl,
         "TITLE: Conform Test\nFCM: NON-DROP FRAME\n\n\
-         001  REEL001  V  C        00:00:00:00 00:00:00:06 00:00:00:00 00:00:00:06\n\
-         002  REEL002  V  C        00:00:00:00 00:00:00:06 00:00:00:06 00:00:00:12\n",
+         001  REEL001  V  C        00:00:00:00 00:00:01:00 00:00:00:00 00:00:01:00\n\
+         002  REEL002  V  C        00:00:00:00 00:00:01:00 00:00:01:00 00:00:02:00\n",
     )
     .unwrap();
 

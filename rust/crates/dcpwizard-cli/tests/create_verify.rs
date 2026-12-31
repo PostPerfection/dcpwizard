@@ -5,7 +5,7 @@ use tempfile::TempDir;
 const WIDTH: u32 = 2048;
 const HEIGHT: u32 = 1080;
 const FRAME_RATE: u32 = 24;
-const FRAMES: u32 = 3;
+const FRAMES: u32 = 24;
 const TITLE: &str = "Verified";
 
 const PASSED_LINE: &str = "DCP verification PASSED";
@@ -117,9 +117,14 @@ fn verify_strict_runs_the_bv21_profile_check() {
     let source = write_source(directory.path());
     let out = directory.path().join("dcp");
     assert!(
-        create(&source, &out, config_home.path(), &["--no-verify"])
-            .status
-            .success()
+        create(
+            &source,
+            &out,
+            config_home.path(),
+            &["--no-verify", "--content-type", "TST"]
+        )
+        .status
+        .success()
     );
 
     let verify = |extra: &[&str]| {

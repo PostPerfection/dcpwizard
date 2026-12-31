@@ -5,7 +5,7 @@ use tempfile::TempDir;
 const WIDTH: u32 = 2048;
 const HEIGHT: u32 = 1080;
 const FRAME_RATE: u32 = 24;
-const FRAMES: u32 = 3;
+const FRAMES: u32 = 24;
 
 // 44100 divides into whole samples per frame at 25 fps, so the frame alignment
 // refusal lets it through and only the DCI rate catches it
@@ -512,12 +512,15 @@ fn a_trim_that_leaves_nothing_is_refused_by_the_check() {
     create_is_refused(
         checked_create(config_home.path(), &source, &out).args([
             "--trim-start",
-            "2f",
+            "12f",
             "--trim-end",
-            "2f",
+            "12f",
         ]),
         &out,
-        &["leaves nothing of the 3-frame source", REFUSED_CHECK],
+        &[
+            &format!("leaves nothing of the {FRAMES}-frame source"),
+            REFUSED_CHECK,
+        ],
     );
 }
 

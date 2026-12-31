@@ -5,7 +5,7 @@ use tempfile::TempDir;
 const WIDTH: u32 = 2048;
 const HEIGHT: u32 = 1080;
 const FRAME_RATE: u32 = 24;
-const FRAMES: u32 = 3;
+const FRAMES: u32 = 24;
 
 // postkit writes a tick for a title released in a territory and an empty cell otherwise
 const EXPECTED_MATRIX: &str = "Territory,Aurora,Borealis\nFR,✓,\nGB,,✓\n";

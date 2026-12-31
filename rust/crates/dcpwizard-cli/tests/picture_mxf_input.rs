@@ -6,7 +6,7 @@ use postkit::mxf_wrap::{
 use std::path::{Path, PathBuf};
 use tempfile::TempDir;
 
-const FRAMES: usize = 4;
+const FRAMES: usize = 24;
 const FRAME_RATE: u32 = 24;
 const OTHER_FRAME_RATE: u32 = 25;
 const CODESTREAM_BUFFER_BYTES: usize = 4 * 1024 * 1024;

@@ -11,8 +11,8 @@ const SOURCE_COLOUR: &str = "0x5a8f3c";
 const WIDTH: u32 = 1920;
 const HEIGHT: u32 = 1080;
 const FRAME_RATE: u32 = 24;
-const DURATION_SECONDS: f64 = 0.5;
-const FRAMES: u32 = 12;
+const DURATION_SECONDS: f64 = 1.0;
+const FRAMES: u32 = 24;
 
 // measured at 1.1 percent at most, a missing 52.37/48 scale moves every channel by 4 percent
 const MASTER_TOLERANCE: f64 = 0.02;

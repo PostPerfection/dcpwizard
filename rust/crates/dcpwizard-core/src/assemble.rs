@@ -251,6 +251,7 @@ pub fn assemble_with_progress(
     assetmap_entries.append(&mut joined.assetmap);
     // the assembled program is a new composition, so it gets its own FFOC/LFOC
     crate::cpl::apply_default_markers(&mut joined.reels);
+    crate::cpl::copy_packing_list_hashes(&mut joined.reels, &pkl_entries);
 
     if progress.cancelled() {
         return Err(crate::dcp::CANCELLED_MESSAGE.into());
@@ -302,7 +303,14 @@ pub fn assemble_with_progress(
         },
     );
     let pkl_path = config.output_dir.join(format!("PKL_{pkl_uuid}.xml"));
-    if crate::pkl::generate_pkl(&pkl_entries, &pkl_uuid, standard, None, &pkl_path) != 0 {
+    if crate::pkl::generate_pkl(
+        &pkl_entries,
+        &pkl_uuid,
+        standard,
+        Some(&cpl_config.title),
+        &pkl_path,
+    ) != 0
+    {
         return Err("failed to write assembled PKL".into());
     }
     if !crate::package_signature::sign_if_configured(config.signer.as_ref(), &pkl_path, "PKL") {

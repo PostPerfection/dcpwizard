@@ -44,6 +44,7 @@ fn make_ov(root: &Path) -> PathBuf {
     let ov = root.join("ov");
     let config = DcpConfig {
         title: "Original".into(),
+        content_type: dcpwizard_core::ContentType::Test,
         frame_rate_num: FPS,
         frame_rate_den: 1,
         output_dir: ov.clone(),

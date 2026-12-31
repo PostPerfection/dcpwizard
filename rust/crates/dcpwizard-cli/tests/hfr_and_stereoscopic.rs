@@ -8,7 +8,7 @@ use tempfile::TempDir;
 const WIDTH: u32 = 1998;
 const HEIGHT: u32 = 1080;
 // a whole number of frames at every rate the tests package, 50 included
-const SOURCE_SECONDS: f64 = 0.5;
+const SOURCE_SECONDS: f64 = 1.0;
 const SOUND_SAMPLE_RATE: u32 = 48_000;
 const SOUND_CHANNELS: u16 = 2;
 

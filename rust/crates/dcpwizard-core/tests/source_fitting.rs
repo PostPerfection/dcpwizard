@@ -15,7 +15,7 @@ const SOURCE_HEIGHT: u32 = 1080;
 /// Height of the picture inside the letterbox, 1920 at the scope aspect.
 const CONTENT_HEIGHT: u32 = 804;
 const FPS: u32 = 24;
-const FRAMES: u64 = 6;
+const FRAMES: u64 = 24;
 
 const TWO_K_SCOPE: (u32, u32) = (2048, 858);
 

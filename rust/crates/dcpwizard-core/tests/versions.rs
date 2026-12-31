@@ -254,6 +254,22 @@ fn two_versions_share_essence_and_validate() {
 }
 
 #[test]
+fn a_single_version_without_sound_validates() {
+    let root = tempfile::tempdir().unwrap();
+    let j2k = root.path().join("j2k");
+    make_content_frames(&j2k, 48);
+    let out = root.path().join("pkg");
+    let versions = [version("Silent & Only", None, None)];
+    assert_eq!(
+        create_versioned_dcp(&base_config(&out, j2k, None), &versions),
+        0
+    );
+
+    let result = dcpwizard_core::verify::verify_dcp(&out);
+    assert!(result.valid, "dcpdoctor errors: {:?}", result.errors);
+}
+
+#[test]
 fn multi_reel_versions_share_picture_per_reel() {
     let root = tempfile::tempdir().unwrap();
     let j2k = root.path().join("j2k");

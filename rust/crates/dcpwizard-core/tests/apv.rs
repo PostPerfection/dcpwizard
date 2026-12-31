@@ -54,6 +54,7 @@ fn apv_source_becomes_a_valid_dcp() {
         frame_rate_den: 1,
         output_dir: out.clone(),
         j2k_dir: Some(j2k),
+        pad_tail: Some("24f".into()),
         ..Default::default()
     };
     assert_eq!(create_dcp(&config), 0, "create must succeed");

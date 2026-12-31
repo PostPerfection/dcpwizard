@@ -5,7 +5,7 @@ use tempfile::TempDir;
 const WIDTH: u32 = 2048;
 const HEIGHT: u32 = 1080;
 const FRAME_RATE: u32 = 24;
-const FRAMES: u32 = 3;
+const FRAMES: u32 = 24;
 const CODESTREAM_BUFFER_BYTES: usize = 4 * 1024 * 1024;
 
 const MARK_TEXT: &str = "SCREENER DIST-001";

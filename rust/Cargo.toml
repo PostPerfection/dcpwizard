@@ -10,7 +10,7 @@ version = "1.11.0"
 [workspace.dependencies]
 asdcplib = { git = "https://github.com/PostPerfection/asdcplib-rs.git", rev = "0a7bdb5a78d4bc7928012d73ecdd6f4273677a97" }
 clap = { version = "4", features = ["derive"] }
-dcpdoctor-core = { git = "https://github.com/PostPerfection/dcpdoctor.git", rev = "48fe8eff773a3196d82ad7de60bcad201cd6d200" }
+dcpdoctor-core = { git = "https://github.com/PostPerfection/dcpdoctor.git", rev = "6a574715d6fc20368fea3ec365ee3b73b061e89c" }
 postkit = { path = "../extern/postkit", features = ["excalibur", "tms"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

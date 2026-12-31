@@ -73,10 +73,10 @@ fn read_cpl(dir: &Path) -> String {
 fn head_and_tail_padding_extends_duration_and_validates() {
     let dir = tempfile::tempdir().unwrap();
     let content = dir.path().join("j2k");
-    make_content_frames(&content, 3);
+    make_content_frames(&content, 24);
 
     let audio = dir.path().join("in.wav");
-    write_6ch_wav(&audio, 3 * SPF); // content audio == content frames
+    write_6ch_wav(&audio, 24 * SPF); // content audio == content frames
 
     let out = dir.path().join("dcp");
     let config = DcpConfig {
@@ -95,13 +95,13 @@ fn head_and_tail_padding_extends_duration_and_validates() {
     };
     assert_eq!(create_dcp(&config), 0, "create must succeed");
 
-    // picture frames = head(2) + content(3) + tail(2) = 7
+    // picture frames = head(2) + content(24) + tail(2) = 28
     let cpl = read_cpl(&out);
-    let count = cpl.matches("<Duration>7</Duration>").count();
+    let count = cpl.matches("<Duration>28</Duration>").count();
     // both picture and sound reels run the full padded length
     assert!(
         count >= 2,
-        "picture and sound Duration should both be 7 frames:\n{cpl}"
+        "picture and sound Duration should both be 28 frames:\n{cpl}"
     );
 
     // dcpdoctor (via the verify module) must report no errors

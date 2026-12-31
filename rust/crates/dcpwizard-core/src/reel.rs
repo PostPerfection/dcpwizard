@@ -853,7 +853,7 @@ pub(crate) fn register_asset(
 
 fn write_packaging(
     config: &DcpConfig,
-    cpl_reels: Vec<crate::cpl::CplReel>,
+    mut cpl_reels: Vec<crate::cpl::CplReel>,
     mut pkl_entries: Vec<crate::pkl::PklEntry>,
     mut am_entries: Vec<crate::assetmap::AssetMapEntry>,
     key_infos: Vec<crate::encrypt::ContentKey>,
@@ -863,6 +863,7 @@ fn write_packaging(
     let pkl_uuid = uuid::Uuid::new_v4().to_string();
 
     let cpl_path = config.output_dir.join(format!("CPL_{cpl_uuid}.xml"));
+    crate::cpl::copy_packing_list_hashes(&mut cpl_reels, &pkl_entries);
     let cpl_config = crate::cpl::CplConfig {
         title: config.title.clone(),
         content_kind: config.content_type.as_cpl_kind().into(),
@@ -894,7 +895,14 @@ fn write_packaging(
         },
     );
     let pkl_path = config.output_dir.join(format!("PKL_{pkl_uuid}.xml"));
-    if crate::pkl::generate_pkl(&pkl_entries, &pkl_uuid, config.standard, None, &pkl_path) != 0 {
+    if crate::pkl::generate_pkl(
+        &pkl_entries,
+        &pkl_uuid,
+        config.standard,
+        Some(&cpl_config.title),
+        &pkl_path,
+    ) != 0
+    {
         tracing::error!("Failed to generate PKL");
         return -1;
     }

@@ -12,7 +12,9 @@
 //! ordering (dom#2026), settable AnnotationText (dom#2027), interop subtitle
 //! relocation (dom#2420).
 
-use crate::ingest_package::{detect_standard, file_name, has_ext, is_cpl_path, tag, uuids_in};
+use crate::ingest_package::{
+    detect_standard, file_name, has_ext, is_cpl_path, is_pkl_name, read_cpl_title, tag, uuids_in,
+};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
@@ -212,10 +214,10 @@ pub fn combine(config: &CombineConfig) -> i32 {
             .map(|id| chosen[id].title.as_str())
             .filter(|t| !t.is_empty())
             .collect();
-        if titles.is_empty() {
-            "Combined DCP".to_string()
-        } else {
-            format!("Combined: {}", titles.join(", "))
+        match titles.as_slice() {
+            [] => "Combined DCP".to_string(),
+            [only_title] => only_title.to_string(),
+            _ => format!("Combined: {}", titles.join(", ")),
         }
     });
 
@@ -381,7 +383,7 @@ fn parse_input(dir: &Path, index: usize) -> Result<InputDcp, String> {
         };
         let kind = classify(&abs_path);
         let title = if kind == AssetKind::Cpl {
-            cpl_title(&abs_path)
+            read_cpl_title(&abs_path).unwrap_or_default()
         } else {
             String::new()
         };
@@ -419,8 +421,7 @@ fn classify(path: &Path) -> AssetKind {
 fn interop_subdir(cpls: &[PathBuf], dir: &Path, index: usize) -> String {
     let base = cpls
         .first()
-        .map(|c| cpl_title(c))
-        .filter(|t| !t.is_empty())
+        .and_then(|c| read_cpl_title(c))
         .or_else(|| dir.file_name().and_then(|n| n.to_str()).map(String::from))
         .unwrap_or_default();
     let mut s: String = base
@@ -478,8 +479,7 @@ fn find_pkls(dir: &Path) -> Vec<PathBuf> {
     let mut pkls = Vec::new();
     if let Ok(entries) = std::fs::read_dir(dir) {
         for entry in entries.flatten() {
-            let name = file_name(&entry.path());
-            if name.starts_with("PKL") && name.ends_with(".xml") {
+            if is_pkl_name(&file_name(&entry.path())) {
                 pkls.push(entry.path());
             }
         }
@@ -504,13 +504,6 @@ fn find_cpls(dir: &Path) -> Vec<PathBuf> {
 fn read_pkl_id(path: &Path) -> Option<String> {
     let content = std::fs::read_to_string(path).ok()?;
     uuids_in(&content).into_iter().next()
-}
-
-fn cpl_title(path: &Path) -> String {
-    std::fs::read_to_string(path)
-        .ok()
-        .and_then(|c| tag(&c, "ContentTitleText"))
-        .unwrap_or_default()
 }
 
 /// Resolve an ASSETMAP <Path> (may contain a subdirectory) against the DCP root.

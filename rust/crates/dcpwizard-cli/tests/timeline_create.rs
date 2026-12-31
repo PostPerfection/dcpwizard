@@ -931,13 +931,14 @@ fn a_dpx_timeline_ignores_appledouble_sidecars_and_names_unreadable_frames() {
     let config_home = TempDir::new().unwrap();
     let first = directory.path().join("First DPX sequence");
     let second = directory.path().join("Second DPX sequence");
-    let frames_per_clip = 3;
+    let frames_per_clip = 12;
     for sequence in [&first, &second] {
         std::fs::create_dir(sequence).unwrap();
         run(
             ffmpeg()
                 .args(["-f", "lavfi", "-i", "testsrc=size=320x180:rate=24"])
-                .args(["-frames:v", "3", "-pix_fmt", "gbrp10le"])
+                .args(["-frames:v", &frames_per_clip.to_string()])
+                .args(["-pix_fmt", "gbrp10le"])
                 .arg(sequence.join("frame_%03d.dpx")),
             "ffmpeg must be installed to write a DPX sequence",
         );

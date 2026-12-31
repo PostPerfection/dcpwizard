@@ -839,6 +839,21 @@ fn interop_aspect(w: u32, h: u32) -> String {
     format!("{:.2}", w as f64 / h as f64)
 }
 
+pub(crate) fn copy_packing_list_hashes(reels: &mut [CplReel], entries: &[crate::pkl::PklEntry]) {
+    let hash_of = |id: &str| {
+        entries
+            .iter()
+            .find(|entry| entry.id == id)
+            .map(|entry| entry.hash.clone())
+    };
+    for reel in reels {
+        reel.picture_hash = hash_of(&reel.picture_id);
+        reel.sound_hash = reel.sound_id.as_deref().and_then(hash_of);
+        reel.subtitle_hash = reel.subtitle_id.as_deref().and_then(hash_of);
+        reel.ccap_hash = reel.ccap_id.as_deref().and_then(hash_of);
+    }
+}
+
 /// Give a composition the Bv2.1 marker pair: FFOC at frame 1 of the first reel,
 /// LFOC one before the end of the last reel. Each offset is relative to the reel
 /// that carries it, which is how validators read them.
