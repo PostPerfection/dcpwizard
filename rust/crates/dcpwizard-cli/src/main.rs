@@ -5300,7 +5300,7 @@ fn run() {
                     encode_video_path = converted;
                 }
 
-                tracing::info!("Detected video file input — using grok encoder");
+                tracing::info!("Detected video file input, encoding with excalibur");
 
                 // Probe video for frame rate and resolution. The plan already
                 // probed the source, so only a rewritten one is read again.
