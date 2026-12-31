@@ -333,8 +333,8 @@ pub fn sign_language_from_cpl(cpl_xml: &str) -> Option<String> {
         .and_then(|p| child_text(p, "Value"))
 }
 
-const MCA_CHANNEL_TAG_PREFIX: &str = "ch";
-const MCA_SOUNDFIELD_TAG_PREFIX: &str = "sg";
+pub(crate) const MCA_CHANNEL_TAG_PREFIX: &str = "ch";
+pub(crate) const MCA_SOUNDFIELD_TAG_PREFIX: &str = "sg";
 const ACCESSIBILITY_CHANNEL_TAGS: [&str; 2] = ["HI", "VIN"];
 
 pub fn main_sound_from_track_file(path: &Path) -> Result<MainSound, String> {
@@ -364,12 +364,9 @@ pub fn main_sound_from_track_file(path: &Path) -> Result<MainSound, String> {
         .map_err(|e| format!("cannot read the MCA labels of {}: {e}", path.display()))?;
     let configuration = mca_main_sound_configuration(&labels, descriptor.channel_count)
         .unwrap_or_else(|| {
-            main_sound_configuration(
-                descriptor.channel_count,
-                descriptor.channel_count,
-                None,
-                None,
-            )
+            let channels = descriptor.channel_count as usize;
+            crate::sound_layout::SoundLayout::of_packaged_count(channels)
+                .main_sound_configuration(channels)
         });
     Ok(MainSound {
         configuration,
@@ -419,7 +416,7 @@ fn mca_main_sound_configuration(
     Some(format!("{group}/{}", slots.join(",")))
 }
 
-fn strip_mca_prefix<'a>(tag_symbol: &'a str, prefix: &str) -> &'a str {
+pub(crate) fn strip_mca_prefix<'a>(tag_symbol: &'a str, prefix: &str) -> &'a str {
     tag_symbol.strip_prefix(prefix).unwrap_or(tag_symbol)
 }
 
@@ -608,53 +605,6 @@ fn soundfield_group(main_channels: u32) -> &'static str {
         8 => "71",
         _ => SOUNDFIELD_NONE,
     }
-}
-
-/// Build the ST 429-16 MainSoundConfiguration. The group comes from the channels
-/// the content fills, the slot count from the channels the track is packaged
-/// with, so the silent fill channels are written '-' rather than counted into
-/// the group.
-///
-/// A layout with no canonical DCP labels keeps its slot count and writes every
-/// slot '-': the sound essence carries no MCA labels to name those channels
-/// with, and ISDCF's own guidance for channels with nothing to declare is the
-/// '-' form. The string is required either way, since Bv2.1 wants the metadata
-/// asset that holds it on every SMPTE CPL.
-pub fn main_sound_configuration(
-    content_channels: u32,
-    packaged_channels: u32,
-    hi_channel: Option<u32>,
-    vi_channel: Option<u32>,
-) -> String {
-    let extra = hi_channel.is_some() as u32 + vi_channel.is_some() as u32;
-    let main_count = content_channels.saturating_sub(extra);
-    // canonical DCP channel order per ISDCF / SMPTE RDD 52. 16 is 5.1 because no
-    // content is 16 channels wide: a caller that knows only the packaged count is
-    // looking at the 5.1 track the wrap has always filled.
-    let labels: &[&str] = match main_count {
-        2 => &["L", "R"],
-        6 | 16 => &["L", "R", "C", "LFE", "Ls", "Rs"],
-        8 => &["L", "R", "C", "LFE", "Lss", "Rss", "Lrs", "Rrs"],
-        _ => &[],
-    };
-    let group = soundfield_group(main_count);
-    let mut slots = vec![SOUNDFIELD_NONE; packaged_channels as usize];
-    for (i, l) in labels.iter().enumerate() {
-        if let Some(slot) = slots.get_mut(i) {
-            *slot = l;
-        }
-    }
-    if let Some(i) = hi_channel
-        && let Some(slot) = slots.get_mut(i as usize)
-    {
-        *slot = "HI";
-    }
-    if let Some(i) = vi_channel
-        && let Some(slot) = slots.get_mut(i as usize)
-    {
-        *slot = "VIN";
-    }
-    format!("{group}/{}", slots.join(","))
 }
 
 /// SMPTE Bv2.1 CompositionMetadataAsset for the first reel. Stored and active
@@ -1024,58 +974,6 @@ fn time_now_iso() -> String {
 mod tests {
     use super::*;
 
-    #[test]
-    fn main_sound_configuration_by_channel_count() {
-        assert_eq!(main_sound_configuration(2, 2, None, None), "20/L,R");
-        assert_eq!(
-            main_sound_configuration(6, 6, None, None),
-            "51/L,R,C,LFE,Ls,Rs"
-        );
-        assert_eq!(
-            main_sound_configuration(8, 8, None, None),
-            "71/L,R,C,LFE,Lss,Rss,Lrs,Rrs"
-        );
-        // a 5.1 source padded to a 16-channel MXF carries ten '-' fills
-        assert_eq!(
-            main_sound_configuration(6, 16, None, None),
-            "51/L,R,C,LFE,Ls,Rs,-,-,-,-,-,-,-,-,-,-"
-        );
-        // HI/VI take their own channel slots after the main layout
-        assert_eq!(
-            main_sound_configuration(8, 8, Some(6), Some(7)),
-            "51/L,R,C,LFE,Ls,Rs,HI,VIN"
-        );
-    }
-
-    /// Stereo filled to a wide track keeps the stereo group: the fill channels
-    /// carry silence, not a 5.1 mix.
-    #[test]
-    fn filled_channels_do_not_join_the_soundfield_group() {
-        assert_eq!(
-            main_sound_configuration(2, 16, None, None),
-            "20/L,R,-,-,-,-,-,-,-,-,-,-,-,-,-,-"
-        );
-        assert_eq!(main_sound_configuration(2, 6, None, None), "20/L,R,-,-,-,-");
-        assert_eq!(
-            main_sound_configuration(6, 8, None, None),
-            "51/L,R,C,LFE,Ls,Rs,-,-"
-        );
-    }
-
-    /// Sound the essence carries no MCA labels for still gets a configuration,
-    /// so its composition can carry the metadata asset Bv2.1 requires. The slots
-    /// stay '-' rather than borrowing a layout the labels never claimed.
-    #[test]
-    fn unlabelled_sound_keeps_its_channel_count_and_names_no_channels() {
-        assert_eq!(main_sound_configuration(1, 1, None, None), "M/-");
-        assert_eq!(
-            main_sound_configuration(1, 16, None, None),
-            "M/-,-,-,-,-,-,-,-,-,-,-,-,-,-,-,-"
-        );
-        assert_eq!(main_sound_configuration(3, 3, None, None), "-/-,-,-");
-        assert_eq!(main_sound_configuration(5, 5, None, None), "-/-,-,-,-,-");
-    }
-
     /// A mono build's CPL is a SMPTE CPL, so Bv2.1 8.6.1 wants the metadata asset
     /// and its VersionNumber there too.
     #[test]
@@ -1088,7 +986,7 @@ mod tests {
             reels: vec![sound_reel()],
             standard: crate::Standard::Smpte,
             main_sound: Some(MainSound {
-                configuration: main_sound_configuration(1, 1, None, None),
+                configuration: "M/-".into(),
                 sample_rate: 48000,
             }),
             ..Default::default()
@@ -1286,7 +1184,7 @@ mod tests {
             reels: vec![reel],
             standard: crate::Standard::Smpte,
             main_sound: Some(MainSound {
-                configuration: main_sound_configuration(1, 1, None, None),
+                configuration: "M/-".into(),
                 sample_rate: 48000,
             }),
             additional_subtitle_languages: vec!["nl".into(), "de".into()],
@@ -1632,13 +1530,14 @@ mod tests {
     fn main_sound_from_track_file_reads_the_mca_labels() {
         let dir = tempfile::tempdir().unwrap();
         let wav = silent_wav(dir.path(), ACCESSIBILITY_TRACK_CHANNELS);
-        let labels = crate::mxf_wrap::build_mca_config(
-            ACCESSIBILITY_TRACK_CHANNELS,
-            ACCESSIBILITY_TRACK_CHANNELS,
+        let labels = crate::sound_layout::SoundLayout::of_source(
+            ACCESSIBILITY_TRACK_CHANNELS as usize,
+            crate::mxf_wrap::AudioInputOrder::Canonical51,
             Some(HEARING_IMPAIRED_CHANNEL),
             Some(VISUALLY_IMPAIRED_CHANNEL),
         )
-        .expect("5.1 plus HI and VI-N labels");
+        .unwrap()
+        .mca_config(ACCESSIBILITY_TRACK_CHANNELS as usize, None, None);
         let mxf = dir.path().join("labelled.mxf");
         crate::mxf_wrap::wrap_mxf_files(
             vec![wav],
@@ -1646,11 +1545,7 @@ mod tests {
             crate::mxf_wrap::MxfType::PcmAudio,
             TEST_FRAME_RATE,
             None,
-            Some(postkit::mxf_wrap::McaConfig {
-                labels,
-                spoken_language: None,
-                soundfield_group: None,
-            }),
+            labels,
             None,
         )
         .expect("wrap the labelled track");
@@ -1704,7 +1599,7 @@ mod tests {
         assert!(result.success, "wrap failed: {}", result.error);
 
         let sound = main_sound_from_track_file(&mxf).expect("read the sound track");
-        assert_eq!(sound.configuration, "71/L,R,C,LFE,Lss,Rss,Lrs,Rrs");
+        assert_eq!(sound.configuration, "51/L,R,C,LFE,Ls,Rs,-,-");
         assert_eq!(sound.sample_rate, DCP_SAMPLE_RATE);
     }
 

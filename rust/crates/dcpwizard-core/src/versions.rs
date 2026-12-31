@@ -10,7 +10,7 @@
 use crate::ContentType;
 use crate::dcp::DcpConfig;
 use crate::encrypt::{ContentKey, GeneratedKey, KeyType};
-use crate::reel::{ReelRange, WavInfo, collect_frames, plan_reel_ranges, register_asset};
+use crate::reel::{ReelRange, ReelSound, collect_frames, plan_reel_ranges, register_asset};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -246,27 +246,16 @@ pub fn create_versioned_dcp(config: &DcpConfig, versions: &[VersionSpec]) -> i32
     let mut temps: Vec<PathBuf> = Vec::new();
 
     // ── base sound: wrapped once, shared by every version without its own audio ──
-    let base_needed = config.audio_path.is_some() && versions.iter().any(|v| v.audio.is_none());
+    let base_needed = versions.iter().any(|v| v.audio.is_none());
     let base_audio = if base_needed {
-        match prepare_audio(config, config.audio_path.as_ref().unwrap(), &mut temps) {
-            Ok(prepared) => match crate::reel::parse_wav(&prepared) {
-                Ok(info) => {
-                    if !info.sample_rate.is_multiple_of(fps) {
-                        tracing::error!(
-                            "base audio {} Hz is not an integer number of samples per {fps} fps frame",
-                            info.sample_rate
-                        );
-                        cleanup(&temps);
-                        return -1;
-                    }
-                    Some((prepared, info))
-                }
-                Err(e) => {
-                    tracing::error!("{e}");
-                    cleanup(&temps);
-                    return -1;
-                }
-            },
+        match prepare_audio_or_silence(
+            config,
+            config.audio_path.as_deref(),
+            total_frames,
+            fps,
+            &mut temps,
+        ) {
+            Ok(sound) => sound,
             Err(()) => {
                 cleanup(&temps);
                 return -1;
@@ -317,11 +306,10 @@ pub fn create_versioned_dcp(config: &DcpConfig, versions: &[VersionSpec]) -> i32
         let mut base_sound_uuid = None;
         let mut base_sound_key_id = None;
         let mut base_sound_key_info = None;
-        if let Some((src, info)) = base_audio.as_ref() {
+        if let Some(sound) = base_audio.as_ref() {
             match wrap_sound_reel(
                 config,
-                src,
-                info,
+                sound,
                 *range,
                 fps,
                 &mut pkl_entries,
@@ -381,25 +369,8 @@ pub fn create_versioned_dcp(config: &DcpConfig, versions: &[VersionSpec]) -> i32
     for version in versions {
         // own audio (prepared + parsed once), overriding the base sound
         let own_audio = match version.audio.as_ref() {
-            Some(path) => match prepare_audio(config, path, &mut temps) {
-                Ok(prepared) => match crate::reel::parse_wav(&prepared) {
-                    Ok(info) => {
-                        if !info.sample_rate.is_multiple_of(fps) {
-                            tracing::error!(
-                                "audio {} Hz is not an integer number of samples per {fps} fps frame",
-                                info.sample_rate
-                            );
-                            cleanup(&temps);
-                            return -1;
-                        }
-                        Some((prepared, info))
-                    }
-                    Err(e) => {
-                        tracing::error!("{e}");
-                        cleanup(&temps);
-                        return -1;
-                    }
-                },
+            Some(path) => match prepare_audio(config, path, fps, &mut temps) {
+                Ok(sound) => Some(sound),
                 Err(()) => {
                     cleanup(&temps);
                     return -1;
@@ -482,11 +453,10 @@ pub fn create_versioned_dcp(config: &DcpConfig, versions: &[VersionSpec]) -> i32
         for (i, (range, ess)) in ranges.iter().zip(&essences).enumerate() {
             // sound: own audio overrides the shared base sound
             let (sound_uuid, sound_key_id, sound_key_info) = match own_audio.as_ref() {
-                Some((src, info)) => {
+                Some(sound) => {
                     match wrap_sound_reel(
                         config,
-                        src,
-                        info,
+                        sound,
                         *range,
                         fps,
                         &mut pkl_entries,
@@ -664,22 +634,8 @@ pub fn create_versioned_dcp(config: &DcpConfig, versions: &[VersionSpec]) -> i32
         // sound layout for this version's CompositionMetadataAsset
         let main_sound = own_audio
             .as_ref()
-            .map(|(p, _)| p)
-            .or_else(|| base_audio.as_ref().map(|(p, _)| p))
-            .and_then(|path| {
-                let ch = crate::mxf_wrap::wav_channels(path).ok()? as u32;
-                let configuration = crate::cpl::main_sound_configuration(
-                    ch,
-                    ch,
-                    config.hi_channel,
-                    config.vi_channel,
-                );
-                let sample_rate = crate::mxf_wrap::wav_sample_rate(path).unwrap_or(48000);
-                Some(crate::cpl::MainSound {
-                    configuration,
-                    sample_rate,
-                })
-            });
+            .or(base_audio.as_ref())
+            .map(ReelSound::main_sound);
 
         let content_kind = version
             .kind
@@ -812,20 +768,23 @@ pub fn create_versioned_dcp(config: &DcpConfig, versions: &[VersionSpec]) -> i32
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn wrap_sound_reel(
     config: &DcpConfig,
-    src: &Path,
-    info: &WavInfo,
+    sound: &ReelSound,
     range: ReelRange,
     fps: u32,
     pkl: &mut Vec<crate::pkl::PklEntry>,
     am: &mut Vec<crate::assetmap::AssetMapEntry>,
     temps: &mut Vec<PathBuf>,
 ) -> Result<SoundReel, ()> {
-    let spf = (info.sample_rate / fps) as u64;
+    let spf = (sound.info.sample_rate / fps) as u64;
     let uuid = uuid::Uuid::new_v4();
     let wav_tmp = config.output_dir.join(format!("sound_{uuid}.wav"));
-    if let Err(e) =
-        crate::reel::write_reel_wav(src, info, range.start * spf, range.frames() * spf, &wav_tmp)
-    {
+    if let Err(e) = crate::reel::write_reel_wav(
+        &sound.wav,
+        &sound.info,
+        range.start * spf,
+        range.frames() * spf,
+        &wav_tmp,
+    ) {
         tracing::error!("audio split failed: {e}");
         return Err(());
     }
@@ -838,7 +797,7 @@ pub(crate) fn wrap_sound_reel(
         crate::atmos_track::sound_mxf_type(config.atmos_path.is_some()),
         fps,
         key.as_ref().map(crate::reel::mxf_enc),
-        None,
+        config.sound_mca_config(&sound.layout, sound.channels()),
         Some(*uuid.as_bytes()),
     );
     temps.push(wav_tmp);
@@ -967,27 +926,49 @@ pub(crate) fn wrap_subtitle_xml(
 pub(crate) fn prepare_audio(
     config: &DcpConfig,
     path: &Path,
+    fps: u32,
     temps: &mut Vec<PathBuf>,
-) -> Result<PathBuf, ()> {
+) -> Result<ReelSound, ()> {
     let out = config
         .output_dir
         .join(format!(".dcpwizard_vaudio_{}.wav", uuid::Uuid::new_v4()));
-    match crate::mxf_wrap::prepare_packaged_channels(
-        path,
-        &out,
-        config.audio_input_order,
-        config.audio_channels,
-    ) {
-        Ok(true) => {
+    let prepared = config.sound_layout_of(path).and_then(|layout| {
+        let wav = if crate::mxf_wrap::prepare_packaged_channels(
+            path,
+            &out,
+            &layout,
+            config.audio_channels,
+        )? {
             temps.push(out.clone());
-            Ok(out)
-        }
-        Ok(false) => Ok(path.to_path_buf()),
-        Err(e) => {
-            tracing::error!("audio preparation failed: {e}");
-            Err(())
-        }
+            out
+        } else {
+            path.to_path_buf()
+        };
+        ReelSound::read(wav, layout, fps)
+    });
+    prepared.map_err(|e| tracing::error!("audio preparation failed: {e}"))
+}
+
+pub(crate) fn prepare_audio_or_silence(
+    config: &DcpConfig,
+    path: Option<&Path>,
+    frames: u64,
+    fps: u32,
+    temps: &mut Vec<PathBuf>,
+) -> Result<Option<ReelSound>, ()> {
+    if let Some(path) = path {
+        return prepare_audio(config, path, fps, temps).map(Some);
     }
+    let silence = crate::dcp::silent_sound_fill(config, frames, fps).and_then(|wav| {
+        let Some(wav) = wav else {
+            return Ok(None);
+        };
+        temps.push(wav.clone());
+        let channels = usize::from(crate::mxf_wrap::wav_channels(&wav)?);
+        let layout = crate::sound_layout::SoundLayout::of_packaged_count(channels);
+        ReelSound::read(wav, layout, fps).map(Some)
+    });
+    silence.map_err(|e| tracing::error!("cannot write a silent sound track: {e}"))
 }
 
 pub(crate) fn mint_key(

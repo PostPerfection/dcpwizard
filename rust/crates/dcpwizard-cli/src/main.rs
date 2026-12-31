@@ -273,13 +273,13 @@ struct CreateAudioQol {
     #[arg(long, value_parser = ["a", "b"])]
     upmix: Option<String>,
     /// Fill the packaged sound track with silent channels up to this count
-    /// (2, 6, 8 or 16). Without it a 5.1 source is widened to 16 and every
-    /// other source is packaged at its own width.
+    /// (2, 6, 8 or 16). Without it 5.1 and 7.1 sources are widened to 16 and
+    /// every other source is packaged at its own width.
     #[arg(long, value_parser = parse_packaged_channels)]
     audio_channels: Option<u32>,
     /// Route the --audio channels to DCP lanes: comma-separated IN:OUT or
     /// IN:OUT@GAIN, where IN is a 1-based source channel, OUT a lane name
-    /// (L, R, C, LFE, Ls, Rs, Lc, Rc, BsL, BsR, HI, VI) or number, and GAIN is
+    /// (L, R, C, LFE, Ls, Rs, HI, VI, Lc, Rc, BsL, BsR) or number, and GAIN is
     /// decibels. Runs before every other audio step. With a directory of
     /// channel WAVs as --audio, IN is a file, counted in lane order and then by
     /// name, where a file whose name names no lane counts as C.
@@ -350,7 +350,8 @@ struct CreateSubtitleOpts {
         )
     )]
     subtitle_rtl: dcpwizard_core::subtitle::RtlMode,
-    /// Auto-wrap subtitle lines longer than this many characters
+    /// Auto-wrap subtitle and --ccap lines longer than this many characters. A
+    /// --ccap line can have 32 at most.
     #[arg(long)]
     subtitle_wrap: Option<usize>,
     /// TTF/OTF font to embed in the subtitle track (subset to used glyphs)
@@ -1128,10 +1129,14 @@ enum Commands {
         /// Dolby Atmos (IAB) track file, or a directory with one frame file per picture frame, packaged as a ST 429-18 auxiliary track
         #[arg(long)]
         atmos: Option<String>,
-        /// Sound channel index (0-based) carrying the Hearing Impaired (HI) track
+        /// Channel of the --audio WAV (0-based) carrying the Hearing Impaired (HI)
+        /// track. It is packaged on DCP channel 7. With --audio-map or a directory
+        /// of channel WAVs, use the HI lane instead.
         #[arg(long)]
         hi_channel: Option<u32>,
-        /// Sound channel index (0-based) carrying the Visually Impaired (VI-N) track
+        /// Channel of the --audio WAV (0-based) carrying the Visually Impaired (VI-N)
+        /// track. It is packaged on DCP channel 8. With --audio-map or a directory
+        /// of channel WAVs, use the VI lane instead.
         #[arg(long)]
         vi_channel: Option<u32>,
         #[command(flatten)]
@@ -2741,8 +2746,6 @@ struct IsdcfPackageRequest<'a> {
     version_number: Option<u32>,
     chain: &'a Option<String>,
     facility: &'a Option<String>,
-    hi_channel: Option<u32>,
-    vi_channel: Option<u32>,
     burnt_in_subtitle: bool,
     resume: bool,
 }
@@ -2804,23 +2807,7 @@ fn isdcf_package(
     let naming = dcpwizard_core::isdcf_title::IsdcfNaming {
         config: &config,
         options: &parsed.naming.options,
-        sound: dcpwizard_core::isdcf_title::SoundtrackSource {
-            audio: plan.audio.as_deref(),
-            channel_files: None,
-            picture_sound: match &plan.timeline {
-                Some(timeline) => Some(dcpwizard_core::isdcf_title::PictureSound::Timeline(
-                    timeline,
-                )),
-                // only a video file's own sound is demuxed when --audio names none
-                None => request.is_video_file.then_some(
-                    dcpwizard_core::isdcf_title::PictureSound::Video(plan.picture.as_path()),
-                ),
-            },
-            audio_map: plan.audio_map.as_deref(),
-            upmix: plan.upmix,
-            hi_channel: request.hi_channel,
-            vi_channel: request.vi_channel,
-        },
+        sound: plan.soundtrack_source(),
         burnt_in_subtitle: request.burnt_in_subtitle,
     };
     dcpwizard_core::package_dir::new_package(
@@ -2997,24 +2984,23 @@ fn remove_intermediates_if_packaged(output_dir: &Path, handed_in: &Path, code: i
 }
 
 /// Build the combined sign-language sound track (ISDCF Doc 13): VP9-pack the
-/// sign video onto channel 15 over the main audio. Returns the combined WAV and
-/// the leading main-audio channel count for the SLVS MCA config.
+/// sign video onto channel 15 over the main audio.
 fn build_sign_language_audio(
     slvs_video: &str,
-    main_audio: Option<&Path>,
+    main_audio: Option<(&Path, &dcpwizard_core::sound_layout::SoundLayout)>,
     min_frames: u64,
     fps: u32,
     output_dir: &Path,
-) -> Result<(PathBuf, u32), String> {
+) -> Result<(PathBuf, dcpwizard_core::sound_layout::SoundLayout), String> {
     let combined = output_dir.join("slvs_sound.wav");
-    let main_channels = dcpwizard_core::sign_language::build_slvs_sound(
+    let layout = dcpwizard_core::sign_language::build_slvs_sound(
         &PathBuf::from(slvs_video),
         main_audio,
         min_frames,
         fps,
         &combined,
     )?;
-    Ok((combined, main_channels))
+    Ok((combined, layout))
 }
 
 /// The raster `create` has to land the picture on: a named container is itself
@@ -4956,14 +4942,24 @@ fn run() {
                     channel_files: Vec::new(),
                     audio_map: audio_map.clone(),
                     upmix: upmix.is_some(),
+                    audio_input_order: audio_input_order.unwrap_or_default(),
+                    hi_channel,
+                    vi_channel,
                     audio_channels,
                     audio_language: parsed.naming.audio_language.clone(),
                     loudness_target: loudness_target.clone(),
                     subtitle: subtitle.as_deref().map(PathBuf::from),
                     additional_subtitle_languages: additional_subtitle_languages.clone(),
                     subtitle_font: subtitle_font.as_deref().map(PathBuf::from),
+                    subtitle_wrap,
                     subtitle_valign: subtitle_valign.clone(),
                     ccap: ccap.as_deref().map(PathBuf::from),
+                    version_ccaps: parsed
+                        .versions_specs
+                        .iter()
+                        .flatten()
+                        .filter_map(|version| version.ccap.clone())
+                        .collect(),
                     burn_subtitle: burn_subtitle.as_deref().map(PathBuf::from),
                     burn_subtitle_font: burn_subtitle_font.as_deref().map(PathBuf::from),
                     burn_style: parsed.burn_style.clone(),
@@ -5005,8 +5001,6 @@ fn run() {
                         version_number,
                         chain: &chain,
                         facility: &facility,
-                        hi_channel,
-                        vi_channel,
                         burnt_in_subtitle,
                         resume,
                     }))
@@ -5107,6 +5101,10 @@ fn run() {
                 tracing::info!("Scheduled start: waiting until {target}");
                 dcpwizard_core::encode_qol::wait_until(target);
             }
+            let sound_layout = match plan.sound_layout() {
+                Ok(layout) => layout,
+                Err(e) => exit_failed(e),
+            };
             // the audio level hint measures the whole WAV, minutes on a feature,
             // so the hints run beside the encode and print before packaging
             let hints_pass = std::thread::spawn(move || dcpwizard_core::hints::gather_hints(&plan));
@@ -5772,22 +5770,21 @@ fn run() {
 
                 // sign-language video (ISDCF Doc 13): pack VP9 onto channel 15,
                 // overriding the sound track with the combined 16-channel WAV
-                let (audio_path, sl_main_channels) = if let Some(slv) = sign_language_video.as_ref()
-                {
+                let (audio_path, sound_layout) = if let Some(slv) = sign_language_video.as_ref() {
                     match build_sign_language_audio(
                         slv,
-                        audio_path.as_deref(),
+                        audio_path.as_deref().zip(sound_layout.as_ref()),
                         picture_frames,
                         fps,
                         &output_dir,
                     ) {
-                        Ok((wav, ch)) => (Some(wav), Some(ch)),
+                        Ok((wav, layout)) => (Some(wav), Some(layout)),
                         Err(e) => {
                             exit_failed(e);
                         }
                     }
                 } else {
-                    (audio_path, None)
+                    (audio_path, sound_layout)
                 };
 
                 let resolution = package_resolution;
@@ -5853,7 +5850,7 @@ fn run() {
                     distributor: distributor.clone(),
                     facility: facility.clone(),
                     luminance: parsed_luminance.clone(),
-                    sign_language_main_channels: sl_main_channels,
+                    sound_layout,
                     hdr_dci,
                     signer: package_signer.clone(),
                     markers: markers.clone(),
@@ -6165,23 +6162,22 @@ fn run() {
 
                 // sign-language video (ISDCF Doc 13): pack VP9 onto channel 15.
                 // Cover at least the J2K frame count so the sound spans the picture.
-                let (audio_path, sl_main_channels) = if let Some(slv) = sign_language_video.as_ref()
-                {
+                let (audio_path, sound_layout) = if let Some(slv) = sign_language_video.as_ref() {
                     let frames = dcpwizard_core::trim::frame_count(&packaged_j2k_dir);
                     match build_sign_language_audio(
                         slv,
-                        prepared_audio.as_deref(),
+                        prepared_audio.as_deref().zip(sound_layout.as_ref()),
                         frames,
                         fps,
                         &output_dir,
                     ) {
-                        Ok((wav, ch)) => (Some(wav), Some(ch)),
+                        Ok((wav, layout)) => (Some(wav), Some(layout)),
                         Err(e) => {
                             exit_failed(e);
                         }
                     }
                 } else {
-                    (prepared_audio, None)
+                    (prepared_audio, sound_layout)
                 };
 
                 let config = dcpwizard_core::dcp::DcpConfig {
@@ -6228,7 +6224,7 @@ fn run() {
                     },
                     reel_split_frames,
                     sign_language_lang,
-                    sign_language_main_channels: sl_main_channels,
+                    sound_layout,
                     hdr_dci,
                     signer: package_signer,
                     markers,

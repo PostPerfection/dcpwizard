@@ -6,6 +6,7 @@ use dcpwizard_core::isdcf_name::{
     IsdcfDate, IsdcfNameInput, Rating, SoundtrackChannel, isdcf_name,
 };
 use dcpwizard_core::isdcf_title::{IsdcfNamingOptions, isdcf_title, soundtrack_summary};
+use dcpwizard_core::sound_layout::SoundLayout;
 use std::path::{Path, PathBuf};
 
 const FPS: u32 = 24;
@@ -111,7 +112,7 @@ fn a_named_dcp_carries_its_isdcf_title_ratings_and_content_version() {
         date: Some(DATE),
         ..Default::default()
     };
-    let sound = soundtrack_summary(2, None, None);
+    let sound = soundtrack_summary(&SoundLayout::of_packaged_count(2));
     let name = isdcf_title(&config, &options, &sound, false);
     config.title = name.clone();
 
@@ -212,7 +213,7 @@ fn a_stereo_source_filled_to_sixteen_channels_is_still_named_20() {
 
     let channels = dcpwizard_core::mxf_wrap::wav_channels(&audio).unwrap();
     assert_eq!(channels, 2, "the source is what the name is read from");
-    let sound = soundtrack_summary(channels as usize, None, None);
+    let sound = soundtrack_summary(&SoundLayout::of_packaged_count(usize::from(channels)));
     let options = IsdcfNamingOptions {
         date: Some(DATE),
         ..Default::default()

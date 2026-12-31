@@ -13,8 +13,8 @@ use std::path::{Path, PathBuf};
 
 use dcpdoctor_core::server_compatibility;
 use postkit::hints::{
-    AudioLevel, CueRule, Hint, HintCue, MOST_CUE_LINES, SubtitleCues, audio_language_hint,
-    audio_level_hint, first_offence, subtitle_hints,
+    AudioLevel, CueRule, Hint, HintCue, SubtitleCues, audio_language_hint, audio_level_hint,
+    first_offence, subtitle_hints,
 };
 use postkit::subtitle_formats::{StyledCue, VAlign};
 
@@ -50,9 +50,6 @@ const HIGH_VIDEO_BIT_RATE_MBPS: u32 = 245;
 /// How far the sound's pitch may move before it is audible, as the ratio
 /// between the DCP's frame rate and the source's.
 const LARGEST_SOUND_SPEED_CHANGE: f64 = 25.5 / 24.0;
-
-/// A caption line is held to the narrower limit a caption reader draws.
-const MOST_CAPTION_LINE_CHARACTERS: usize = 32;
 
 /// What the hints are decided from. Kept apart from the probing so the rules can
 /// be driven directly.
@@ -129,7 +126,7 @@ fn hints_from(facts: &HintFacts) -> Vec<Hint> {
     ));
     hints.extend(marker_hints(facts));
     hints.extend(subtitle_hints(&facts.subtitles, f64::from(facts.fps)));
-    hints.extend(caption_hints(facts));
+    hints.extend(overlapping_caption_hint(facts));
     hints.extend(top_aligned_subtitle_hint(facts));
     hints
 }
@@ -340,31 +337,6 @@ fn marker_hints(facts: &HintFacts) -> Vec<Hint> {
     hints
 }
 
-const CAPTION_RULES: [CueRule; 2] = [
-    CueRule {
-        offends: |context| {
-            context
-                .cue
-                .lines
-                .iter()
-                .any(|line| line.chars().count() > MOST_CAPTION_LINE_CHARACTERS)
-        },
-        say: |file, at| {
-            format!(
-                "A caption line in {file} at {at} is longer than {MOST_CAPTION_LINE_CHARACTERS} characters. Keep caption lines to {MOST_CAPTION_LINE_CHARACTERS} at most."
-            )
-        },
-    },
-    CueRule {
-        offends: |context| context.cue.lines.len() > MOST_CUE_LINES,
-        say: |file, at| {
-            format!(
-                "A caption in {file} at {at} has more than {MOST_CUE_LINES} lines, so it will be truncated."
-            )
-        },
-    },
-];
-
 /// SMPTE draws overlapping captions and Interop does not, so this rule is read
 /// only when the package is Interop.
 const OVERLAPPING_CAPTIONS: CueRule = CueRule {
@@ -380,13 +352,11 @@ const OVERLAPPING_CAPTIONS: CueRule = CueRule {
     },
 };
 
-fn caption_hints(facts: &HintFacts) -> Vec<Hint> {
-    let interop = (facts.standard == Standard::Interop).then_some(&OVERLAPPING_CAPTIONS);
-    CAPTION_RULES
-        .iter()
-        .chain(interop)
-        .filter_map(|rule| first_offence(&facts.captions, f64::from(facts.fps), rule))
-        .collect()
+fn overlapping_caption_hint(facts: &HintFacts) -> Option<Hint> {
+    if facts.standard != Standard::Interop {
+        return None;
+    }
+    first_offence(&facts.captions, f64::from(facts.fps), &OVERLAPPING_CAPTIONS)
 }
 
 // the files carry only their top-aligned cues
@@ -534,24 +504,11 @@ fn planned_reel_frames(plan: &CreatePlan) -> Vec<u64> {
     ranges.iter().map(crate::reel::ReelRange::frames).collect()
 }
 
-/// How many channels the sound track lands with: what the map or the upmix
-/// leaves, filled to the count the job asked for, or widened by the wrap's own
-/// 5.1 padding when it asked for none.
 fn packaged_channels(plan: &CreatePlan) -> Option<u32> {
-    let channels = crate::preflight::content_channels(plan)?;
-    Some(
-        match crate::atmos_track::packaged_sound_channels(
-            plan.audio_channels,
-            plan.atmos.as_deref(),
-        ) {
-            Some(count) => count,
-            // the wrap widens a 5.1 source to the 16-channel DCP layout on its own
-            None if channels == crate::mxf_wrap::CANONICAL_51_CHANNELS => {
-                crate::mxf_wrap::DEFAULT_PACKAGED_51_CHANNELS
-            }
-            None => channels,
-        },
-    )
+    crate::preflight::content_channels(plan)?;
+    let requested =
+        crate::atmos_track::packaged_sound_channels(plan.audio_channels, plan.atmos.as_deref());
+    plan.sound_layout().ok()??.packaged_channels(requested).ok()
 }
 
 /// The markers the job places, dropping any spec that does not parse: the
@@ -587,23 +544,29 @@ fn read_cue_files(
                 cues: cues
                     .into_iter()
                     .filter(keep)
-                    .map(|cue| HintCue {
-                        start_ms: cue.start_ms,
-                        end_ms: cue.end_ms,
-                        lines: cue
-                            .plain_text()
-                            .lines()
-                            .map(|line| line.trim().to_string())
-                            .filter(|line| !line.is_empty())
-                            .collect(),
-                    })
+                    .map(|cue| hint_cue(&cue))
                     .collect(),
             })
         })
         .collect()
 }
 
-fn short_name(path: &Path) -> String {
+pub(crate) fn hint_cue(cue: &StyledCue) -> HintCue {
+    HintCue {
+        start_ms: cue.start_ms,
+        end_ms: cue.end_ms,
+        lines: cue_lines(&cue.plain_text()),
+    }
+}
+
+pub(crate) fn cue_lines(text: &str) -> Vec<String> {
+    text.lines()
+        .map(|line| line.trim().to_string())
+        .filter(|line| !line.is_empty())
+        .collect()
+}
+
+pub(crate) fn short_name(path: &Path) -> String {
     path.file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_else(|| path.display().to_string())
@@ -1000,28 +963,6 @@ mod tests {
             }],
             ..facts()
         }
-    }
-
-    #[test]
-    fn a_caption_line_over_32_characters_is_hinted_and_one_at_32_is_not() {
-        let long = with_captions(vec![cue(10_000, 12_000, &["x".repeat(33).as_str()])]);
-        assert!(
-            mentions(&long, "longer than 32 characters"),
-            "{:?}",
-            texts(&long)
-        );
-
-        let allowed = with_captions(vec![cue(10_000, 12_000, &["x".repeat(32).as_str()])]);
-        assert!(!mentions(&allowed, "longer than 32 characters"));
-    }
-
-    #[test]
-    fn more_than_three_caption_lines_is_hinted_and_three_is_not() {
-        let four = with_captions(vec![cue(10_000, 12_000, &["a", "b", "c", "d"])]);
-        assert!(mentions(&four, "will be truncated"), "{:?}", texts(&four));
-
-        let three = with_captions(vec![cue(10_000, 12_000, &["a", "b", "c"])]);
-        assert!(!mentions(&three, "will be truncated"));
     }
 
     #[test]

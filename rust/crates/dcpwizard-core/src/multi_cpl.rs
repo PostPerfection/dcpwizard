@@ -566,34 +566,23 @@ pub fn create_multi_composition(config: &DcpConfig, comps: &[CompositionSpec]) -
         let mut sound_id = None;
         let mut sound_key_id = None;
         let mut main_sound = None;
-        if let Some(audio) = comp.audio.as_ref() {
-            let prepared = match crate::versions::prepare_audio(config, audio, &mut temps) {
-                Ok(p) => p,
-                Err(()) => {
-                    cleanup(&temps);
-                    return -1;
-                }
-            };
-            let info = match crate::reel::parse_wav(&prepared) {
-                Ok(i) => i,
-                Err(e) => {
-                    tracing::error!("{e}");
-                    cleanup(&temps);
-                    return -1;
-                }
-            };
-            if !info.sample_rate.is_multiple_of(fps) {
-                tracing::error!(
-                    "audio {} Hz is not an integer number of samples per {fps} fps frame",
-                    info.sample_rate
-                );
+        let prepared_sound = match crate::versions::prepare_audio_or_silence(
+            config,
+            comp.audio.as_deref(),
+            total,
+            fps,
+            &mut temps,
+        ) {
+            Ok(sound) => sound,
+            Err(()) => {
                 cleanup(&temps);
                 return -1;
             }
+        };
+        if let Some(sound) = prepared_sound {
             let sr = match wrap_sound_reel(
                 config,
-                &prepared,
-                &info,
+                &sound,
                 range,
                 fps,
                 &mut pkl_entries,
@@ -611,19 +600,7 @@ pub fn create_multi_composition(config: &DcpConfig, comps: &[CompositionSpec]) -
             if let Some(k) = sr.key_info {
                 bundle_keys.push(k);
             }
-            if let Ok(ch) = crate::mxf_wrap::wav_channels(&prepared) {
-                let configuration = crate::cpl::main_sound_configuration(
-                    ch as u32,
-                    ch as u32,
-                    config.hi_channel,
-                    config.vi_channel,
-                );
-                let sample_rate = crate::mxf_wrap::wav_sample_rate(&prepared).unwrap_or(48000);
-                main_sound = Some(crate::cpl::MainSound {
-                    configuration,
-                    sample_rate,
-                });
-            }
+            main_sound = Some(sound.main_sound());
         }
 
         // ── subtitle ──

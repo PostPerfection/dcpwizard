@@ -244,6 +244,7 @@ fn isdcf_naming<'a>(
             },
             audio_map: filled(&request.audio_map),
             upmix,
+            input_order: Default::default(),
             hi_channel: None,
             vi_channel: None,
         },
@@ -1715,14 +1716,23 @@ fn job_plan(job: &JobConfig) -> dcpwizard_core::preflight::CreatePlan {
         channel_files: job.audio_channel_files.clone().unwrap_or_default(),
         audio_map: job.audio_map.clone(),
         upmix: job.upmix.is_some(),
+        audio_input_order: job.audio_input_order,
+        hi_channel: None,
+        vi_channel: None,
         audio_channels: job.audio_channels,
         audio_language: job.naming.audio_language.clone(),
         loudness_target: job.loudness_target.clone(),
         subtitle: job.subtitle.as_ref().map(PathBuf::from),
         additional_subtitle_languages: job.additional_subtitle_languages.clone(),
         subtitle_font: job.subtitle_font.as_ref().map(PathBuf::from),
+        subtitle_wrap: job.subtitle_wrap,
         subtitle_valign: job.subtitle_valign.clone(),
         ccap: job.ccap.as_ref().map(PathBuf::from),
+        version_ccaps: job
+            .versions
+            .iter()
+            .filter_map(|version| version.ccap.clone())
+            .collect(),
         burn_subtitle: job.burn_subtitle.as_ref().map(PathBuf::from),
         burn_subtitle_font: job.burn_subtitle_font.as_ref().map(PathBuf::from),
         burn_style: job.burn_style.clone(),
@@ -2150,13 +2160,17 @@ fn interleaved_rows(
     channels: usize,
     input_order: dcpwizard_core::mxf_wrap::AudioInputOrder,
 ) -> (Vec<String>, Vec<Option<String>>) {
-    let source_of_slot = input_order.source_channel_of_slot(channels as u32);
-    (0..channels)
-        .map(|input| {
-            let slot = source_of_slot.iter().position(|source| *source == input);
+    let layout =
+        dcpwizard_core::sound_layout::SoundLayout::of_source(channels, input_order, None, None)
+            .expect("a sound with no HI or VI channel named always has a layout");
+    layout
+        .lane_of_source_channel()
+        .iter()
+        .enumerate()
+        .map(|(input, lane)| {
             (
                 format!("Channel {}", input + 1),
-                slot.and_then(dcp_lane_name).map(str::to_string),
+                dcp_lane_name(*lane).map(str::to_string),
             )
         })
         .unzip()
@@ -3440,7 +3454,7 @@ fn build_dcp_config(
     j2k_dir: PathBuf,
     right_eye_dir: Option<PathBuf>,
     audio_path: Option<PathBuf>,
-    sign_language_main_channels: Option<u32>,
+    sound_layout: Option<dcpwizard_core::sound_layout::SoundLayout>,
     reel_split_frames: Vec<u64>,
 ) -> dcpwizard_core::dcp::DcpConfig {
     let standard = standard_of(&job.standard);
@@ -3520,7 +3534,7 @@ fn build_dcp_config(
         reel_split_frames,
         markers: job.markers.clone(),
         sign_language_lang: job.sign_language_tag.clone(),
-        sign_language_main_channels,
+        sound_layout,
         hdr_dci: job.hdr_dci,
         version_number: job.composition_metadata.version_number,
         chain: job.composition_metadata.chain.clone(),
@@ -4039,21 +4053,22 @@ fn run_logged_job(
 
     // sign-language video (ISDCF Doc 13): pack VP9 onto channel 15, replacing
     // the sound track with the combined 16-channel WAV.
-    let (audio_path, sign_language_main_channels) = match job.sign_language_video.as_deref() {
+    let sound_layout = job_plan(job).sound_layout()?;
+    let (audio_path, sound_layout) = match job.sign_language_video.as_deref() {
         Some(video) => {
             log_to(&log_file, &format!("[AUDIO] Sign language: {video}"));
             let frames = count_frames(&j2k_dir);
             let combined = output.join("slvs_sound.wav");
-            let main_channels = dcpwizard_core::sign_language::build_slvs_sound(
+            let combined_layout = dcpwizard_core::sign_language::build_slvs_sound(
                 std::path::Path::new(video),
-                audio_path.as_deref(),
+                audio_path.as_deref().zip(sound_layout.as_ref()),
                 frames,
                 fps_num,
                 &combined,
             )?;
-            (Some(combined), Some(main_channels))
+            (Some(combined), Some(combined_layout))
         }
-        None => (audio_path, None),
+        None => (audio_path, sound_layout),
     };
 
     // Package DCP
@@ -4077,7 +4092,7 @@ fn run_logged_job(
         j2k_dir,
         right_eye_dir,
         audio_path,
-        sign_language_main_channels,
+        sound_layout,
         reel_split_frames,
     );
     config.picture_mxf = picture_mxf;
@@ -6082,7 +6097,7 @@ mod tests {
             .unwrap()
             .unwrap();
         let mut reader = WavReader::open(&mapped).unwrap();
-        assert_eq!(reader.spec().channels, 8);
+        assert_eq!(reader.spec().channels, 16);
         let samples: Vec<i32> = reader.samples::<i32>().map(|s| s.unwrap()).collect();
         assert_eq!(
             &samples[..6],
@@ -6097,11 +6112,12 @@ mod tests {
         );
         let attenuated = f64::from(centre) * 10f64.powf(-6.0 / 20.0);
         assert!(
-            (f64::from(samples[6]) - attenuated).abs() <= 2.0,
+            (f64::from(samples[8]) - attenuated).abs() <= 2.0,
             "Lc {} against {attenuated}",
-            samples[6]
+            samples[8]
         );
-        assert_eq!(samples[7], 0, "Rc silent");
+        assert_eq!(&samples[6..8], &[0, 0], "HI and VI silent");
+        assert_eq!(samples[9], 0, "Rc silent");
     }
 
     #[test]
@@ -6260,8 +6276,8 @@ mod tests {
         .unwrap();
         assert_eq!(interleaved.channel_names[0], "Channel 1");
         assert_eq!(interleaved.auto_routes[3], Some("LFE".into()));
-        assert_eq!(interleaved.auto_routes[10], None);
-        assert_eq!(interleaved.auto_routes[14], Some("HI".into()));
+        assert_eq!(interleaved.auto_routes[12], None);
+        assert_eq!(interleaved.auto_routes[6], Some("HI".into()));
     }
 
     #[test]
@@ -6315,7 +6331,13 @@ mod tests {
         dcpwizard_core::mxf_wrap::prepare_packaged_channels(
             &source,
             &wrapped,
-            dcpwizard_core::mxf_wrap::AudioInputOrder::LrcLsRsLfe,
+            &dcpwizard_core::sound_layout::SoundLayout::of_source(
+                values.len(),
+                dcpwizard_core::mxf_wrap::AudioInputOrder::LrcLsRsLfe,
+                None,
+                None,
+            )
+            .unwrap(),
             None,
         )
         .unwrap();
@@ -6789,7 +6811,7 @@ mod tests {
             PathBuf::from("/out/j2k"),
             None,
             Some(PathBuf::from("/out/slvs_sound.wav")),
-            Some(6),
+            Some(dcpwizard_core::sound_layout::SoundLayout::of_packaged_count(16)),
             Vec::new(),
         );
 
@@ -6798,7 +6820,10 @@ mod tests {
         assert_eq!(config.pad_tail.as_deref(), Some("2s"));
         assert_eq!(config.pad_color.as_deref(), Some("#101010"));
         assert_eq!(config.sign_language_lang.as_deref(), Some("sgn-ase"));
-        assert_eq!(config.sign_language_main_channels, Some(6));
+        assert_eq!(
+            config.sound_layout,
+            Some(dcpwizard_core::sound_layout::SoundLayout::of_packaged_count(16))
+        );
         assert_eq!(
             config.audio_path,
             Some(PathBuf::from("/out/slvs_sound.wav"))
@@ -6821,7 +6846,7 @@ mod tests {
         assert_eq!(config.pad_tail, None);
         assert_eq!(config.pad_color, None);
         assert_eq!(config.sign_language_lang, None);
-        assert_eq!(config.sign_language_main_channels, None);
+        assert_eq!(config.sound_layout, None);
         assert_eq!(config.container_width, 1998);
         assert_eq!(config.frame_rate_num, 24);
         assert_eq!(config.reel_length_minutes, 0);

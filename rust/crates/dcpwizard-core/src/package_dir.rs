@@ -236,6 +236,7 @@ mod tests {
                 picture_sound: None,
                 audio_map: None,
                 upmix: false,
+                input_order: Default::default(),
                 hi_channel: None,
                 vi_channel: None,
             },

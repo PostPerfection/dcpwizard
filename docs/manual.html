@@ -219,7 +219,7 @@
         <li>Ident Library: idents, rating cards and anti-piracy clips to play before or after the film.</li>
         <li>Versions: a list that builds one CPL per entry.</li>
         <li>Padding: black and silence before and after the film.</li>
-        <li>Subtitles &amp; Captions: subtitle and closed caption files and how they look.</li>
+        <li>Subtitles &amp; Captions: subtitle and closed caption files and how they look. A closed caption line can have 32 characters at most and a caption 3 lines, and a build with more is refused. Set Subtitle line wrap to 32 to break long lines, or edit the file.</li>
         <li>Sign Language: a signer video, carried on sound channel 15.</li>
     </ul>
 
@@ -234,13 +234,14 @@
         <li>It appears on the Sound row and replaces the video's sound.</li>
     </ol>
     <p>A six-channel WAV must be in the order L, R, C, LFE, Ls, Rs. If yours is L, R, C, Ls, Rs, LFE, set Properties, Audio, Input channel order to match. For a stereo WAV, Upmix stereo to 5.1 makes 5.1 from it.</p>
+    <p>An eight-channel WAV is taken as 7.1 in the order L, R, C, LFE, Lss, Rss, Lrs, Rrs. If channels 7 and 8 of yours are HI and VI instead, click the HI cell of row 7 and the VI cell of row 8 in the <a href="#mapping">Channel mapping</a> grid, and the matching cell for rows 1 to 6.</p>
     <h3>One WAV per channel</h3>
     <ol>
         <li>Press + Audio and pick all the WAVs at once.</li>
         <li>The app joins them into one sound, which replaces the video's sound. In Assets it is one entry, with each file listed under it next to the channel the app read from its name.</li>
         <li>Check that each file is on the right channel. See <a href="#mapping">Choose each file's channel</a>.</li>
     </ol>
-    <p>The app reads the channel from the last part of each file name, after the last <code>_</code>, <code>.</code>, <code>-</code> or space. Upper or lower case does not matter. It knows L, R, C, LFE, Ls, Rs, Lc, Rc, BsL, BsR, HI and VI. It also reads Left, FL, Right, FR, Centre, Center and FC as L, R and C, Sub as LFE, SL and Lss as Ls, SR and Rss as Rs, Lrs and Lsr as BsL, Rrs and Rsr as BsR, and VIN as VI.</p>
+    <p>The app reads the channel from the last part of each file name, after the last <code>_</code>, <code>.</code>, <code>-</code> or space. Upper or lower case does not matter. It knows L, R, C, LFE, Ls, Rs, HI, VI, Lc, Rc, BsL and BsR. It also reads Left, FL, Right, FR, Centre, Center and FC as L, R and C, Sub as LFE, SL and Lss as Ls, SR and Rss as Rs, Lrs and Lsr as BsL, Rrs and Rsr as BsR, and VIN as VI.</p>
     <ul>
         <li><code>film_L.wav</code> and <code>film_left.wav</code> go on L. <code>film_Rs.wav</code> goes on Rs.</li>
         <li><code>film_surround_l.wav</code> reads as L, not Ls, because only the last part, <code>l</code>, counts. It also does not join the other files, because the rest of its name is <code>film_surround</code>. Rename it to <code>film_Ls.wav</code> before importing.</li>
@@ -248,7 +249,7 @@
     <p>The files are joined only if the rest of the name is the same, <code>film</code> here. A file named only by its channel, such as <code>FL.wav</code> or <code>LFE.wav</code>, also counts, and those files join into one sound named after their folder.</p>
     <p>Any other ending, such as <code>film_SW.wav</code> or <code>reel_1.wav</code>, is not recognised. That file goes on C, and the status bar tells you. Leave it there and it is mixed into the centre channel. So <code>reel_1.wav</code> to <code>reel_6.wav</code> all start on C. Either rename them before importing, for example to <code>reel_L.wav</code>, <code>reel_R.wav</code> and so on, or move each one in the grid as below.</p>
     <h3 id="mapping">Choose each file's channel</h3>
-    <p>Channel mapping is a grid in Properties. Scroll Properties down to the Audio group, after Source Picture. Each row is one of your files, named on a line above its cells, or one channel of a multichannel WAV. Each column is a channel of the DCP, labelled L, R, C, LFE, Ls, Rs and so on, and the columns from Lc to VI sit on a second line under each row. A dotted cell shows where a row goes now. It reads auto. Leave a row empty to keep that route.</p>
+    <p>Channel mapping is a grid in Properties. Scroll Properties down to the Audio group, after Source Picture. Each row is one of your files, named on a line above its cells, or one channel of a multichannel WAV. Each column is a channel of the DCP, labelled L, R, C, LFE, Ls, Rs and so on, and the columns from HI to BsR sit on a second line under each row. A dotted cell shows where a row goes now. It reads auto. Leave a row empty to keep that route.</p>
     <ol>
         <li>Find the row of the file you want to move.</li>
         <li>Click the cell in the column it should go to. The cell shows 0, which means it goes there at full level. The dotted cell in that row goes plain, because the row now goes only where you clicked.</li>
@@ -259,6 +260,15 @@
     </figure>
     <p>Do this for every row in the wrong place, one row at a time. For <code>film_SW.wav</code>, click its LFE cell. To make the left surround 3 dB quieter, type -3 in the Ls cell of the <code>film_Ls.wav</code> row. For <code>reel_1.wav</code> to <code>reel_6.wav</code>, click one cell per row in the order your mix uses: row 1 on L, row 2 on R, and so on.</p>
     <p>If the text under the grid says "Typed gains are off", set Upmix stereo to 5.1 to Off and Input channel order to DCP. Neither is needed for one WAV per channel.</p>
+    <h3>Which DCP channel each column is</h3>
+    <p>The columns follow the ISDCF channel order, and the DCP is labelled from the ones you fill:</p>
+    <ul>
+        <li>L, R, C, LFE, Ls and Rs are channels 1 to 6.</li>
+        <li>HI (hearing impaired) is channel 7 and VI (audio description) is channel 8.</li>
+        <li>Lc and Rc are channels 9 and 10. Filling either makes the DCP 7.1 SDDS.</li>
+        <li>BsL and BsR, the rear surrounds, are channels 11 and 12. Filling either makes the DCP 7.1.</li>
+    </ul>
+    <p>No DCP format has both pairs, so a build that fills Lc or Rc as well as BsL or BsR is refused.</p>
     <h3>Sound for one clip only</h3>
     <p>The first WAV you import covers the whole timeline, and a WAV dropped on the Sound row replaces it. Press the ✕ on that sound first, then drag a WAV from Assets onto the Sound row under the clip. The ✕ on it removes it, and the clip goes back to its own sound. A WAV made of one file per channel always covers the whole timeline.</p>
     <h3 id="gain">Set the loudness</h3>
@@ -276,13 +286,16 @@
     <ul>
         <li>Fade in and Fade out: seconds of fade at the start and end.</li>
         <li>Audio delay: moves the sound later, in ms. A negative number moves it earlier.</li>
-        <li>Packaged channels: how many channels the DCP carries, the extra ones silent. On Auto, a 5.1 mix is carried as 16 channels and anything else keeps its own count.</li>
+        <li>Packaged channels: how many channels the DCP carries, the extra ones silent. On Auto, 5.1 and 7.1 mixes are carried as 16 channels and most others keep their own count. 7.1 needs 16.</li>
         <li>Dolby Atmos / IAB track: adds an Atmos track.</li>
     </ul>
     <h3>From a terminal</h3>
 <pre>dcpwizard create --title "My Film" --video movie.mov --output ./dcp \
   --audio ./stems --audio-map "1:L,2:R,3:C,4:LFE,5:Ls,6:Rs"</pre>
     <p>A folder given to <code>--audio</code> is read like several WAVs picked in the app, except that every WAV in it joins, whatever the rest of its name. In <code>--audio-map</code>, 1 is the first row of the app's grid, 2 the second, and so on.</p>
+    <p>7.1 with HI and VI, from one ten-channel WAV:</p>
+<pre>dcpwizard create --title "My Film" --video movie.mov --output ./dcp \
+  --audio mix.wav --audio-map "1:L,2:R,3:C,4:LFE,5:Ls,6:Rs,7:BsL,8:BsR,9:HI,10:VI"</pre>
 
     <h2 id="picture-placement">Picture size and position</h2>
     <h3>In the app</h3>

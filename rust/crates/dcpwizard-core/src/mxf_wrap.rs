@@ -21,14 +21,10 @@ pub enum AudioInputOrder {
 }
 
 impl AudioInputOrder {
-    // only a six-channel source is reordered
-    pub fn source_channel_of_slot(self, channels: u32) -> Vec<usize> {
-        if channels != CANONICAL_51_CHANNELS {
-            return (0..channels as usize).collect();
-        }
+    pub fn lane_of_source_channel(self) -> [usize; CANONICAL_51_CHANNELS as usize] {
         match self {
-            AudioInputOrder::Canonical51 => vec![0, 1, 2, 3, 4, 5],
-            AudioInputOrder::LrcLsRsLfe => vec![0, 1, 2, 5, 3, 4],
+            AudioInputOrder::Canonical51 => [0, 1, 2, 3, 4, 5],
+            AudioInputOrder::LrcLsRsLfe => [0, 1, 2, 4, 5, 3],
         }
     }
 }
@@ -172,15 +168,14 @@ fn write_packaged_sample(packaged: &mut [u8], source: &[u8]) {
 }
 
 /// Lay a WAV out the way the packaged sound track carries it: 8 and 16-bit
-/// samples are widened to 24-bit, a six-channel source is reordered to canonical
-/// DCP 5.1, then silent channels fill the track up to `packaged_channels`. None
-/// keeps the wrap's own rule, where 5.1 is widened to 16 and every other source
-/// keeps its channel count. Returns false when the source was left untouched and
-/// no file was written.
+/// samples are widened to 24-bit, each source channel goes on the lane `sound`
+/// gives it, then silent channels fill the track up to `packaged_channels`. None
+/// keeps the wrap's own rule, `SoundLayout::packaged_channels`. Returns false
+/// when the source was left untouched and no file was written.
 pub fn prepare_packaged_channels(
     input: &Path,
     output: &Path,
-    input_order: AudioInputOrder,
+    sound: &crate::sound_layout::SoundLayout,
     packaged_channels: Option<u32>,
 ) -> Result<bool, String> {
     use std::io::{BufReader, Read, Seek, SeekFrom};
@@ -204,17 +199,21 @@ pub fn prepare_packaged_channels(
             input.display()
         ));
     }
-    let target_channels = match packaged_channels {
-        Some(count) => {
-            check_packaged_channel_count(count)?;
-            check_source_fits_packaged_channels(channels, count)?;
-            count
-        }
-        None if channels == CANONICAL_51_CHANNELS => DEFAULT_PACKAGED_51_CHANNELS,
-        // nothing to reorder, widen or promote
-        None if !promoting => return Ok(false),
-        None => channels,
-    };
+    let planned_channels = sound.lane_of_source_channel().len();
+    if planned_channels != channels as usize {
+        return Err(format!(
+            "{} has {channels} channels, and its layout was planned for {planned_channels}",
+            input.display()
+        ));
+    }
+    let target_channels = sound.packaged_channels(packaged_channels)?;
+    if packaged_channels.is_none()
+        && target_channels == channels
+        && !sound.moves_channels()
+        && !promoting
+    {
+        return Ok(false);
+    }
     let sample_bytes = (bits / 8) as usize;
     let source_frame_bytes = sample_bytes * channels as usize;
     if payload_len % source_frame_bytes as u64 != 0 {
@@ -222,7 +221,6 @@ pub fn prepare_packaged_channels(
     }
     let frame_count = payload_len / source_frame_bytes as u64;
 
-    let order = input_order.source_channel_of_slot(channels);
     let packaged_sample_bytes = (PACKAGED_BITS_PER_SAMPLE / 8) as usize;
     let output_frame_bytes = packaged_sample_bytes * target_channels as usize;
     let cannot_write = |e: std::io::Error| format!("cannot write {}: {e}", output.display());
@@ -247,9 +245,9 @@ pub fn prepare_packaged_channels(
     let mut output_frame = vec![0u8; output_frame_bytes];
     for _ in 0..frame_count {
         source.read_exact(&mut source_frame).map_err(cannot_read)?;
-        for (slot, channel) in order.iter().enumerate() {
+        for (channel, lane) in sound.lane_of_source_channel().iter().enumerate() {
             let from = channel * sample_bytes;
-            let to = slot * packaged_sample_bytes;
+            let to = lane * packaged_sample_bytes;
             write_packaged_sample(
                 &mut output_frame[to..to + packaged_sample_bytes],
                 &source_frame[from..from + sample_bytes],
@@ -259,56 +257,6 @@ pub fn prepare_packaged_channels(
     }
     sink.finalize().map_err(cannot_write)?;
     Ok(true)
-}
-
-/// Build a ST 429-12 MCA config for a sound wrap. The layout comes from the
-/// channels the content fills, the label count from the channels the track is
-/// packaged with, so the silent fill channels get '-' placeholders instead of
-/// claiming a soundfield they carry nothing of. HI and VI-N are labelled as
-/// standalone channels at the given indices. Returns None when the layout has no
-/// asdcplib DCP label.
-pub fn build_mca_config(
-    content_channels: u32,
-    packaged_channels: u32,
-    hi_channel: Option<u32>,
-    vi_channel: Option<u32>,
-) -> Option<String> {
-    use postkit::mca::{McaLabel, McaTagSymbol};
-
-    let extra = hi_channel.is_some() as u32 + vi_channel.is_some() as u32;
-    let main_count = content_channels.saturating_sub(extra);
-    // main layout by channel count; 8 is 7.1 here (postkit's detect_soundfield
-    // treats 8 as 5.1+HI+VI, but accessibility tracks are opt-in via the flags).
-    // 16 is 5.1 because no content is 16 channels wide: a caller that knows only
-    // the packaged count is looking at the 5.1 track this wrap has always filled.
-    let mut sf = match main_count {
-        2 => postkit::mca::soundfield_stereo(),
-        6 | 16 => postkit::mca::soundfield_51(),
-        8 => postkit::mca::soundfield_71(),
-        n => postkit::mca::detect_soundfield(n),
-    };
-    let mut push = |symbol: McaTagSymbol, index: u32| {
-        sf.channels.push(McaLabel {
-            symbol,
-            tag_name: symbol.tag_name().to_string(),
-            tag_symbol: symbol.symbol_string().to_string(),
-            channel_index: index,
-            spoken_language: String::new(),
-        });
-    };
-    if let Some(idx) = hi_channel {
-        push(McaTagSymbol::Hi, idx);
-    }
-    if let Some(idx) = vi_channel {
-        push(McaTagSymbol::Vi, idx);
-    }
-    let mut config = postkit::mca::soundfield_to_mca_config(&sf)?;
-    // asdcplib requires a label per physical channel; the silent fill channels
-    // after the labeled ones get '-' placeholders
-    for _ in (sf.channels.len() as u32)..packaged_channels {
-        config.push_str(",-");
-    }
-    Some(config)
 }
 
 /// Wrap essence into an MXF and return the track file (real embedded asset id,
@@ -372,13 +320,8 @@ pub fn wrap_mxf_files(
                 // nothing here knows what the content was, so the layout is read
                 // from the packaged count
                 mca_config =
-                    build_mca_config(channels as u32, channels as u32, None, None).map(|labels| {
-                        postkit::mxf_wrap::McaConfig {
-                            labels,
-                            spoken_language: None,
-                            soundfield_group: None,
-                        }
-                    });
+                    crate::sound_layout::SoundLayout::of_packaged_count(usize::from(channels))
+                        .mca_config(usize::from(channels), None, None);
             }
         }
     }
@@ -591,6 +534,12 @@ pub fn wrap_stereoscopic_files(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sound_layout::SoundLayout;
+
+    fn source_layout(wav: &Path, input_order: AudioInputOrder) -> SoundLayout {
+        let channels = usize::from(wav_channels(wav).unwrap());
+        SoundLayout::of_source(channels, input_order, None, None).unwrap()
+    }
     use std::io::Write;
 
     const WAV_HEADER_BYTES: usize = 44;
@@ -629,38 +578,6 @@ mod tests {
     }
 
     #[test]
-    fn mca_config_by_channel_count() {
-        assert_eq!(build_mca_config(2, 2, None, None).as_deref(), Some("L,R"));
-        assert_eq!(
-            build_mca_config(6, 6, None, None).as_deref(),
-            Some("51(L,R,C,LFE,Ls,Rs)")
-        );
-        assert_eq!(
-            build_mca_config(8, 8, None, None).as_deref(),
-            Some("71(L,R,C,LFE,Ls,Rs,Lrs,Rrs)")
-        );
-        // 5.1 plus HI/VI accessibility channels at indices 6 and 7
-        assert_eq!(
-            build_mca_config(8, 8, Some(6), Some(7)).as_deref(),
-            Some("51(L,R,C,LFE,Ls,Rs),HI,VIN")
-        );
-    }
-
-    /// Stereo filled to a wide track keeps the stereo labels: the fill channels
-    /// carry silence, not a 5.1 mix.
-    #[test]
-    fn filled_channels_are_placeholders_not_soundfield_labels() {
-        assert_eq!(
-            build_mca_config(2, 16, None, None).as_deref(),
-            Some("L,R,-,-,-,-,-,-,-,-,-,-,-,-,-,-")
-        );
-        assert_eq!(
-            build_mca_config(6, 8, None, None).as_deref(),
-            Some("51(L,R,C,LFE,Ls,Rs),-,-")
-        );
-    }
-
-    #[test]
     fn accepts_wave_format_extensible_pcm() {
         // ffmpeg emits 6ch pcm as WAVE_FORMAT_EXTENSIBLE, not plain format 1
         let dir = tempfile::tempdir().unwrap();
@@ -693,13 +610,19 @@ mod tests {
         std::fs::write(&input, wav).unwrap();
 
         assert!(
-            prepare_packaged_channels(&input, &output, AudioInputOrder::Canonical51, None).unwrap()
+            prepare_packaged_channels(
+                &input,
+                &output,
+                &source_layout(&input, AudioInputOrder::Canonical51),
+                None
+            )
+            .unwrap()
         );
         assert_eq!(wav_channels(&output).unwrap(), 16);
     }
 
     #[test]
-    fn pads_51_to_16_channels_with_canonical_mca_labels() {
+    fn pads_51_to_16_channels() {
         let dir = tempfile::tempdir().unwrap();
         let input = dir.path().join("source.wav");
         let output = dir.path().join("dcp.wav");
@@ -722,13 +645,15 @@ mod tests {
         std::fs::write(&input, wav).unwrap();
 
         assert!(
-            prepare_packaged_channels(&input, &output, AudioInputOrder::Canonical51, None).unwrap()
+            prepare_packaged_channels(
+                &input,
+                &output,
+                &source_layout(&input, AudioInputOrder::Canonical51),
+                None
+            )
+            .unwrap()
         );
         assert_eq!(wav_channels(&output).unwrap(), 16);
-        assert_eq!(
-            build_mca_config(6, 16, None, None).as_deref(),
-            Some("51(L,R,C,LFE,Ls,Rs),-,-,-,-,-,-,-,-,-,-")
-        );
     }
 
     /// A WAV with `channels` interleaved 8-bit samples, one sample per channel
@@ -799,7 +724,7 @@ mod tests {
                 prepare_packaged_channels(
                     &input,
                     &output,
-                    AudioInputOrder::Canonical51,
+                    &source_layout(&input, AudioInputOrder::Canonical51),
                     Some(target)
                 )
                 .unwrap()
@@ -821,12 +746,32 @@ mod tests {
         write_counting_wav(&input, 6, 2);
 
         assert!(
-            prepare_packaged_channels(&input, &output, AudioInputOrder::Canonical51, Some(8))
-                .unwrap()
+            prepare_packaged_channels(
+                &input,
+                &output,
+                &source_layout(&input, AudioInputOrder::Canonical51),
+                Some(8)
+            )
+            .unwrap()
         );
         assert_eq!(wav_channels(&output).unwrap(), 8);
         let written = std::fs::read(&output).unwrap();
         assert_eq!(packaged_frame(&written, 8, 0), [1, 2, 3, 4, 5, 6, 0, 0]);
+    }
+
+    #[test]
+    fn a_71_source_leaves_the_accessibility_lanes_silent() {
+        let dir = tempfile::tempdir().unwrap();
+        let input = dir.path().join("seven_one.wav");
+        let output = dir.path().join("packaged.wav");
+        write_counting_wav(&input, 8, 1);
+
+        let layout = source_layout(&input, AudioInputOrder::Canonical51);
+        assert!(prepare_packaged_channels(&input, &output, &layout, None).unwrap());
+        assert_eq!(
+            packaged_frame(&std::fs::read(&output).unwrap(), 16, 0),
+            [1, 2, 3, 4, 5, 6, 0, 0, 0, 0, 7, 8, 0, 0, 0, 0]
+        );
     }
 
     /// Asking for the count the source already has leaves the track that wide.
@@ -838,8 +783,13 @@ mod tests {
         write_counting_wav(&input, 6, 2);
 
         assert!(
-            prepare_packaged_channels(&input, &output, AudioInputOrder::Canonical51, Some(6))
-                .unwrap()
+            prepare_packaged_channels(
+                &input,
+                &output,
+                &source_layout(&input, AudioInputOrder::Canonical51),
+                Some(6)
+            )
+            .unwrap()
         );
         assert_eq!(wav_channels(&output).unwrap(), 6);
         assert_eq!(
@@ -857,9 +807,13 @@ mod tests {
         let output = dir.path().join("six.wav");
         write_counting_wav(&input, 8, 2);
 
-        let error =
-            prepare_packaged_channels(&input, &output, AudioInputOrder::Canonical51, Some(6))
-                .unwrap_err();
+        let error = prepare_packaged_channels(
+            &input,
+            &output,
+            &source_layout(&input, AudioInputOrder::Canonical51),
+            Some(6),
+        )
+        .unwrap_err();
         assert!(error.contains('8') && error.contains('6'), "{error}");
         assert!(error.contains("--audio-map"), "{error}");
         assert!(!output.exists());
@@ -878,7 +832,13 @@ mod tests {
         let output = dir.path().join("dcp.wav");
         write_counting_wav(&input, 6, 1);
 
-        prepare_packaged_channels(&input, &output, AudioInputOrder::LrcLsRsLfe, None).unwrap();
+        prepare_packaged_channels(
+            &input,
+            &output,
+            &source_layout(&input, AudioInputOrder::LrcLsRsLfe),
+            None,
+        )
+        .unwrap();
         let wav = std::fs::read(output).unwrap();
         assert_eq!(packaged_frame(&wav, 16, 0)[..6], [1, 2, 3, 6, 4, 5]);
         assert!(packaged_frame(&wav, 16, 0)[6..].iter().all(|s| *s == 0));
@@ -907,8 +867,13 @@ mod tests {
             write_wav_at_depth(&input, 1, bits, &samples);
 
             assert!(
-                prepare_packaged_channels(&input, &output, AudioInputOrder::Canonical51, None)
-                    .unwrap(),
+                prepare_packaged_channels(
+                    &input,
+                    &output,
+                    &source_layout(&input, AudioInputOrder::Canonical51),
+                    None
+                )
+                .unwrap(),
                 "{bits}-bit sound has to be rewritten"
             );
             let written = std::fs::read(&output).unwrap();
@@ -931,8 +896,13 @@ mod tests {
         let output = dir.path().join("packaged.wav");
         write_wav_at_depth(&input, 2, 32, &[1, 2, 3, 4]);
 
-        let error = prepare_packaged_channels(&input, &output, AudioInputOrder::Canonical51, None)
-            .unwrap_err();
+        let error = prepare_packaged_channels(
+            &input,
+            &output,
+            &source_layout(&input, AudioInputOrder::Canonical51),
+            None,
+        )
+        .unwrap_err();
         assert!(error.contains("32-bit"), "{error}");
         assert!(error.contains("pcm_s24le"), "{error}");
         assert!(!output.exists());

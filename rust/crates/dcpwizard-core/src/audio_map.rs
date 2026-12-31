@@ -11,10 +11,9 @@ use postkit::audio_mix_matrix::{
 };
 
 /// The DCP lanes a map may name, in the order [`crate::audio_route::channel_index`]
-/// puts them. HI and VI sit at lanes 14 and 15, so naming one widens the output
-/// to the full 16-channel track.
+/// puts them.
 pub const DCP_LANE_NAMES: [&str; 12] = [
-    "L", "R", "C", "LFE", "Ls", "Rs", "Lc", "Rc", "BsL", "BsR", "HI", "VI",
+    "L", "R", "C", "LFE", "Ls", "Rs", "HI", "VI", "Lc", "Rc", "BsL", "BsR",
 ];
 
 /// Channel counts the sound wrapper accepts. Nothing in DCP has three channels,
@@ -39,6 +38,13 @@ pub struct AppliedAudioMap {
 /// with the lanes nothing routed to silent.
 pub fn parse_audio_map(spec: &str, input_channels: usize) -> Result<MixMatrix, String> {
     parse_named_audio_map(spec, input_channels, &lane_vocabulary())
+}
+
+pub fn mapped_sound_layout(map: &MixMatrix) -> Result<crate::sound_layout::SoundLayout, String> {
+    let filled_lanes: Vec<usize> = (0..map.output_channels())
+        .filter(|lane| (0..map.input_channels()).any(|input| map.gain_db(input, *lane).is_some()))
+        .collect();
+    crate::sound_layout::SoundLayout::of_filled_lanes(map.output_channels(), &filled_lanes)
 }
 
 fn lane_vocabulary() -> LaneVocabulary {
@@ -102,14 +108,26 @@ mod tests {
     }
 
     #[test]
-    fn the_accessibility_lanes_widen_the_track_to_sixteen_channels() {
-        for spec in ["1:HI", "2:vi"] {
+    fn a_lane_widens_the_track_to_the_layout_that_has_it() {
+        for (spec, channels) in [("1:HI", 8), ("2:vi", 8), ("1:Lc", 16), ("1:BsL", 16)] {
             assert_eq!(
                 parse_audio_map(spec, STEREO).unwrap().output_channels(),
-                16,
-                "{spec} must reach the full 16-channel track"
+                channels,
+                "{spec}"
             );
         }
+    }
+
+    #[test]
+    fn a_map_is_labelled_by_the_lanes_it_fills() {
+        let map =
+            parse_audio_map("1:L,2:R,3:C,4:LFE,5:Ls,6:Rs,7:BsL,8:BsR,9:HI,10:VI", 10).unwrap();
+        assert_eq!(
+            mapped_sound_layout(&map)
+                .unwrap()
+                .main_sound_configuration(16),
+            "71/L,R,C,LFE,Lss,Rss,HI,VIN,-,-,Lrs,Rrs,-,-,-,-"
+        );
     }
 
     #[test]

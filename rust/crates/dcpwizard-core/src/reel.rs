@@ -177,6 +177,35 @@ pub(crate) struct WavInfo {
     pub(crate) data_size: u64,
 }
 
+pub(crate) struct ReelSound {
+    pub(crate) wav: PathBuf,
+    pub(crate) info: WavInfo,
+    pub(crate) layout: crate::sound_layout::SoundLayout,
+}
+
+impl ReelSound {
+    pub(crate) fn read(
+        wav: PathBuf,
+        layout: crate::sound_layout::SoundLayout,
+        fps: u32,
+    ) -> Result<Self, String> {
+        let info = parse_wav(&wav)?;
+        crate::pad::check_frame_aligned_sample_rate(info.sample_rate, fps)?;
+        Ok(Self { wav, info, layout })
+    }
+
+    pub(crate) fn channels(&self) -> usize {
+        usize::from(self.info.layout.spec.channels)
+    }
+
+    pub(crate) fn main_sound(&self) -> crate::cpl::MainSound {
+        crate::cpl::MainSound {
+            configuration: self.layout.main_sound_configuration(self.channels()),
+            sample_rate: self.info.sample_rate,
+        }
+    }
+}
+
 pub(crate) fn parse_wav(path: &Path) -> Result<WavInfo, String> {
     let layout = postkit::wav_io::WavLayout::read(path)
         .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
@@ -335,14 +364,11 @@ pub fn create_multi_reel_dcp(config: &DcpConfig, fps: u32) -> i32 {
     // audio layout (sliced per reel), validated once up front
     let audio = config.audio_path.as_ref().filter(|p| p.exists());
     let wav = match audio {
-        Some(path) => match parse_wav(path) {
-            Ok(w) => {
-                if let Err(e) = crate::pad::check_frame_aligned_sample_rate(w.sample_rate, fps) {
-                    tracing::error!("{e}");
-                    return -1;
-                }
-                Some((path, w))
-            }
+        Some(path) => match config
+            .sound_layout_of(path)
+            .and_then(|layout| ReelSound::read(path.clone(), layout, fps))
+        {
+            Ok(sound) => Some(sound),
             Err(e) => {
                 tracing::error!("{e}");
                 return -1;
@@ -462,13 +488,17 @@ pub fn create_multi_reel_dcp(config: &DcpConfig, fps: u32) -> i32 {
         let mut sound_id = None;
         let mut sound_key_id = None;
         let mut sound_key = None;
-        if let Some((src, info)) = &wav {
-            let spf = (info.sample_rate / fps) as u64;
+        if let Some(sound) = &wav {
+            let spf = (sound.info.sample_rate / fps) as u64;
             let sound_uuid = uuid::Uuid::new_v4();
             let wav_tmp = config.output_dir.join(format!("sound_{sound_uuid}.wav"));
-            if let Err(e) =
-                write_reel_wav(src, info, range.start * spf, reel_frames * spf, &wav_tmp)
-            {
+            if let Err(e) = write_reel_wav(
+                &sound.wav,
+                &sound.info,
+                range.start * spf,
+                reel_frames * spf,
+                &wav_tmp,
+            ) {
                 tracing::error!("audio split failed for reel {}: {e}", i + 1);
                 return -1;
             }
@@ -483,24 +513,7 @@ pub fn create_multi_reel_dcp(config: &DcpConfig, fps: u32) -> i32 {
                 Err(()) => return -1,
             };
             sound_key_id = key.as_ref().map(|k| k.info.key_id.clone());
-            let channels = match postkit::wav_io::WavLayout::read(&wav_tmp) {
-                Ok(layout) => layout.spec.channels as u32,
-                Err(e) => {
-                    tracing::error!("cannot read {}: {e}", wav_tmp.display());
-                    return -1;
-                }
-            };
-            let mca_config = crate::mxf_wrap::build_mca_config(
-                channels,
-                channels,
-                config.hi_channel,
-                config.vi_channel,
-            )
-            .map(|labels| postkit::mxf_wrap::McaConfig {
-                labels,
-                spoken_language: config.audio_language.clone(),
-                soundfield_group: None,
-            });
+            let mca_config = config.sound_mca_config(&sound.layout, sound.channels());
             let wrapped = crate::mxf_wrap::wrap_mxf_files(
                 vec![wav_tmp.clone()],
                 &sound_path,
@@ -728,7 +741,7 @@ pub fn create_multi_reel_dcp(config: &DcpConfig, fps: u32) -> i32 {
 
     // library items become reels of their own on either side of the feature's
     let job_sound = match wav.as_ref().filter(|_| config.has_library_items()) {
-        Some((path, _)) => match crate::library_reel::job_sound(path) {
+        Some(sound) => match crate::library_reel::job_sound(&sound.wav, &sound.layout) {
             Ok(sound) => Some(sound),
             Err(e) => {
                 tracing::error!("{e}");
@@ -777,18 +790,7 @@ pub fn create_multi_reel_dcp(config: &DcpConfig, fps: u32) -> i32 {
     }
 
     // sound layout for the SMPTE CompositionMetadataAsset, from the packaged audio
-    let main_sound = wav.as_ref().and_then(|(path, info)| {
-        let ch = crate::mxf_wrap::wav_channels(path).ok()? as u32;
-        Some(crate::cpl::MainSound {
-            configuration: crate::cpl::main_sound_configuration(
-                ch,
-                ch,
-                config.hi_channel,
-                config.vi_channel,
-            ),
-            sample_rate: info.sample_rate,
-        })
-    });
+    let main_sound = wav.as_ref().map(ReelSound::main_sound);
 
     let code = write_packaging(
         config,

@@ -7,6 +7,7 @@
 //! reference encoder (ISDCF/Sign-Language-Video-Encoding, encode-vp9-wav) and
 //! the channel/UL/CPL metadata against libdcp (cth103/libdcp).
 
+use crate::sound_layout::SoundLayout;
 use std::path::Path;
 
 /// SLVS MCA Label Dictionary ID UL (asdcplib MDD_AudioChannelSLVS, libdcp
@@ -168,62 +169,27 @@ pub fn build_slvs_pcm(input_video: &Path) -> Result<Vec<u8>, String> {
     Ok(pcm)
 }
 
-/// asdcplib MCA config string placing the SLVS channel (with its spoken language)
-/// on channel 15 of a 16-channel track. `main` is the config for the leading
-/// audio channels (e.g. "51(L,R,C,LFE,Ls,Rs)" for 5.1 or "L,R" for stereo),
-/// covering `main_channels` physical channels; the gap up to channel 15 and the
-/// trailing channel 16 are '-' placeholders. Empty `main` (no leading layout)
-/// means the SLVS channel sits after 14 silent-fill channels. The asdcplib parser
-/// accepts `SLVS:<lang>` and emits the AudioChannelSLVS label with that RFC 5646
-/// tag. The trailing channel-16 '-' is required: the parser only applies the
-/// channel language when another channel follows the SLVS token.
-pub fn slvs_mca_config(main: &str, main_channels: usize, language: &str) -> String {
-    let mut parts: Vec<String> = Vec::new();
-    if !main.is_empty() {
-        parts.push(main.to_string());
-    }
-    // fill channels between the main layout and channel 15 (index 14)
-    for _ in main_channels..SLVS_CHANNEL_INDEX {
-        parts.push("-".to_string());
-    }
-    parts.push(format!("SLVS:{language}"));
-    // trailing silent fill up to 16 channels
-    for _ in (SLVS_CHANNEL_INDEX + 1)..DCP_SOUND_CHANNELS {
-        parts.push("-".to_string());
-    }
-    parts.join(",")
-}
-
 /// Build the combined 16-channel MainSound WAV for a sign-language DCP: encode
 /// `slvs_video` to VP9 and pack it onto channel 15, carry `main_audio` (24-bit
-/// 48 kHz WAV) on the leading channels when present, and pad to at least
-/// `min_frames` picture frames. Writes `output` and returns the number of leading
-/// main-audio channels (0 when no main audio), for the SLVS MCA config.
+/// 48 kHz WAV) on the lanes its layout gives it, and pad to at least
+/// `min_frames` picture frames. Writes `output` and returns the layout of its
+/// main sound.
 pub fn build_slvs_sound(
     slvs_video: &Path,
-    main_audio: Option<&Path>,
+    main_audio: Option<(&Path, &SoundLayout)>,
     min_frames: u64,
     fps: u32,
     output: &Path,
-) -> Result<u32, String> {
+) -> Result<SoundLayout, String> {
     let slvs_pcm = build_slvs_pcm(slvs_video)?;
-    let (main_channels, main16) = match main_audio {
-        Some(p) => {
-            let widened = widen_wav_to_16ch(p)?;
-            (main_audio_channels(p)?, widened)
-        }
-        None => (0, Vec::new()),
-    };
-    let main_ref = main_audio.map(|_| main16.as_slice());
-    write_16ch_slvs_wav(&slvs_pcm, main_ref, min_frames, fps, output)?;
-    Ok(main_channels)
-}
-
-/// Leading channel count of a 24-bit 48 kHz WAV, for the SLVS soundfield layout.
-fn main_audio_channels(path: &Path) -> Result<u32, String> {
-    let layout = postkit::wav_io::WavLayout::read(path)
-        .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
-    Ok(layout.spec.channels as u32)
+    let main16 = main_audio
+        .map(|(path, layout)| widen_wav_to_16ch(path, layout))
+        .transpose()?;
+    write_16ch_slvs_wav(&slvs_pcm, main16.as_deref(), min_frames, fps, output)?;
+    Ok(main_audio.map_or_else(
+        || SoundLayout::silent(DCP_SOUND_CHANNELS),
+        |(_, layout)| layout.once_packaged(DCP_SOUND_CHANNELS),
+    ))
 }
 
 /// Interleave a 16-channel 24-bit 48 kHz WAV: the SLVS mono PCM stream goes on
@@ -271,7 +237,7 @@ pub fn write_16ch_slvs_wav(
 /// Read the interleaved 24-bit PCM payload from a canonical 48 kHz WAV and widen
 /// it to a 16-channel interleaved buffer (silent fill channels). Errors on any
 /// non-48 kHz / non-24-bit / >16-channel input.
-pub fn widen_wav_to_16ch(path: &Path) -> Result<Vec<u8>, String> {
+pub fn widen_wav_to_16ch(path: &Path, sound: &SoundLayout) -> Result<Vec<u8>, String> {
     use std::io::{Read, Seek, SeekFrom};
     let cannot_read = |e: std::io::Error| format!("cannot read {}: {e}", path.display());
     let layout = postkit::wav_io::WavLayout::read(path).map_err(cannot_read)?;
@@ -296,8 +262,11 @@ pub fn widen_wav_to_16ch(path: &Path) -> Result<Vec<u8>, String> {
     let frames = payload.len() / src_frame;
     let mut out = vec![0u8; frames * dst_frame];
     for f in 0..frames {
-        let src = &payload[f * src_frame..f * src_frame + src_frame];
-        out[f * dst_frame..f * dst_frame + src_frame].copy_from_slice(src);
+        for (channel, lane) in sound.lane_of_source_channel().iter().enumerate() {
+            let from = f * src_frame + channel * BYTES_PER_SAMPLE;
+            let to = f * dst_frame + lane * BYTES_PER_SAMPLE;
+            out[to..to + BYTES_PER_SAMPLE].copy_from_slice(&payload[from..from + BYTES_PER_SAMPLE]);
+        }
     }
     Ok(out)
 }
@@ -361,26 +330,13 @@ mod tests {
     }
 
     #[test]
-    fn mca_config_places_slvs_on_channel_15() {
-        let cfg = slvs_mca_config("51(L,R,C,LFE,Ls,Rs)", 6, "sgn-ase");
-        // 5.1 group + 8 fill (7..14) + SLVS(15) + 1 fill (16)
-        assert_eq!(cfg, "51(L,R,C,LFE,Ls,Rs),-,-,-,-,-,-,-,-,SLVS:sgn-ase,-");
-        // 9 silent-fill channels (8 gap + trailing 16); count '-' channel tokens
-        // rather than raw '-' chars, since the language tag "sgn-ase" has a hyphen
-        assert_eq!(cfg.split(',').filter(|t| *t == "-").count(), 9);
-        // SLVS sits at channel 15 (index 14 among the comma-separated channels,
-        // with the soundfield group counting as its 6 members)
-        assert!(cfg.contains(",SLVS:sgn-ase,-"));
-    }
-
-    #[test]
     fn write_16ch_puts_slvs_on_channel_15() {
         let dir = tempfile::tempdir().unwrap();
         let out = dir.path().join("s.wav");
         // two mono samples in the slvs stream: 0x010203, 0x040506
         let slvs = vec![0x03, 0x02, 0x01, 0x06, 0x05, 0x04];
         write_16ch_slvs_wav(&slvs, None, 0, 24, &out).unwrap();
-        let widened = widen_wav_to_16ch(&out).unwrap();
+        let widened = widen_wav_to_16ch(&out, &SoundLayout::silent(DCP_SOUND_CHANNELS)).unwrap();
         let frame = DCP_SOUND_CHANNELS * BYTES_PER_SAMPLE;
         let ch = SLVS_CHANNEL_INDEX * BYTES_PER_SAMPLE;
         assert_eq!(&widened[ch..ch + 3], &[0x03, 0x02, 0x01]);

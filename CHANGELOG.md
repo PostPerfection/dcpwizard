@@ -7,8 +7,16 @@
 
 ### Changed
 - **excalibur is the JPEG 2000 codec**: the CLI and the GUI encode and decode with excalibur in place of grok, on the CPU and with the GPU plugin. The plugin file is `libgpup.so`.
+- **HI, VI, Lc, Rc, BsL and BsR are on the ISDCF channels**: HI and VI are DCP channels 7 and 8, Lc and Rc 9 and 10, BsL and BsR 11 and 12. They were 15 and 16, 7 and 8, 9 and 10. An `--audio-map` with lane names needs no change, one with the old numbers does. Rebuild a package made with any of these lanes.
+- **`--hi-channel` and `--vi-channel` are refused beside `--audio-map` or a directory of channel WAVs**: use the HI and VI lanes there.
 
 ### Fixed
+- **7.1, HI and VI are labelled from the command line and the GUI**: a sound placed by `--audio-map`, the Channel mapping grid or channel file names was labelled 5.1 whatever it filled. The MXF labels and the CPL's MainSoundConfiguration now both follow the filled lanes.
+- **The rear surrounds of an eight-channel WAV are on channels 11 and 12**: they were on 7 and 8, the HI and VI channels. The DCP has 16 channels, and `--audio-channels 8` is refused for 7.1.
+- **Sound beside a sign language video keeps its layout**: 7.1, HI, VI and the `lrc-ls-rs-lfe` input order were lost there.
+- **A closed caption over the limits is refused before the encode**: a line over 32 characters or a caption over 3 lines failed the check after the whole build. `--subtitle-wrap 32` wraps `--ccap` lines, and its help says so.
+- **`decrypt` keeps the labels of an encrypted sound track**: the decrypted track was labelled from its channel count, so 16-channel stereo became 5.1 and 7.1, HI, VI and sign language labels were lost.
+- **Versions and compositions without sound get a silent sound track**: their SMPTE CPLs had no CompositionMetadataAsset, which `verify` reports as an error. `create` already did this.
 - **Subtitle and closed caption tracks last as long as the reel**: `create`, versions, compositions and `create-vf` ended the track at its last cue, which DCP-o-matic's verifier reports as "All assets in a reel do not have the same duration". Cues past the end of the picture are now cut there, and a supplied SMPTE XML with one is refused before the encode.
 - **`verify` reports a subtitle or closed caption track that does not last as long as its reel**: it is a `cpl_mismatched_durations` error in SMPTE packages, and the check after a build reports it too.
 - **`create-vf` takes the reel length from the OV's picture**: it used the last asset in the reel, which was too short when the OV's subtitle track was.

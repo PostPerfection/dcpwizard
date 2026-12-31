@@ -82,7 +82,7 @@ Free and open-source alternative to easyDCP Creator+.
 - **Placement controls** on `create`: `--subtitle-halign left|center|right`, `--subtitle-valign top|center|bottom` (top-anchored subtitles grow downward), `--subtitle-vposition <pct>`, so SRT is no longer always centred-bottom
 - **3D subtitle depth** via `create --subtitle-zposition <v>` (SMPTE ST 428-7 Zposition emitted on every cue). Note: the timed-text descriptor's "Z-Position In Use" flag is not set by the current asdcplib writer.
 - **RTL subtitles** (`create --subtitle-rtl auto|on|off`, default auto): Hebrew/Arabic is reshaped and reordered to visual order so servers that skip the bidi algorithm render it correctly
-- **Auto line-wrap** via `create --subtitle-wrap <chars>`: long lines wrap on whitespace (never mid-word), preserving styling
+- **Auto line-wrap** via `create --subtitle-wrap <chars>`: long `--subtitle` and `--ccap` lines wrap on whitespace (never mid-word), preserving styling
 - **Font embedding + subsetting** via `create --subtitle-font <ttf/otf>`: the font is subset to the used glyphs (SMPTE 640 KB limit, fails loud if exceeded) and embedded in the timed-text MXF, referenced by a `LoadFont`; `--subtitle-no-subset` embeds the whole font. Under reel splitting the font is referenced by one shared asset id in every reel.
 - **Timed-text appearance** on `create`: `--subtitle-font-size <points>`, `--subtitle-colour <RRGGBB[AA]>`, `--subtitle-effect none|outline|shadow`, `--subtitle-effect-colour <RRGGBB[AA]>`, `--subtitle-fade-up <ms>` and `--subtitle-fade-down <ms>` write the ST 428-7 `Font` attributes and the per-cue fades. Defaults are the ones the track has always carried: 42 points, white on a black shadow, a twelfth of a second each way. An outline is written as the standard's `border`. They style the `--subtitle` track only, so `--ccap` keeps the default appearance
 - **Subtitle editing** on standalone files via `subtitle-edit`: `--list` cues, `--shift-ms` all cues, or `--index N` with `--text` / `--set-start-ms`+`--set-end-ms`, written back as SRT (it edits source files, never subtitles inside a finished DCP)
@@ -96,8 +96,8 @@ Free and open-source alternative to easyDCP Creator+.
 - **PCM audio wrapping** (48 kHz)
 - **Loudness measurement** via `loudness`: integrated LUFS (ITU-R BS.1770, as EBU R128 and ATSC A/85 both use), true peak and loudness range
 - **Loudness normalization** to a target via `create --loudness-target leqm=<db>|lufs=<v>` (with `--true-peak-ceiling`)
-- **Channel mapping matrix** via `create --audio-map <IN:OUT[@GAIN],...>`: any source channel to any DCP lane at any gain in dB, summing where several land on one lane. OUT is a lane name (L, R, C, LFE, Ls, Rs, Lc, Rc, BsL, BsR, HI, VI) or a 1-based number, and the track is widened to the smallest DCP sound layout that holds every named lane
-- **Packaged channel count** via `create --audio-channels 2|6|8|16`: the sound track is filled with silent channels up to the count, so a stereo source ships in a 16-channel container without an upmix. Without the flag a 5.1 source is widened to 16 and everything else is packaged at its own width. A source wider than the count is refused, with `--audio-map` to fold channels instead
+- **Channel mapping matrix** via `create --audio-map <IN:OUT[@GAIN],...>`: any source channel to any DCP lane at any gain in dB, summing where several land on one lane. OUT is a lane name (L, R, C, LFE, Ls, Rs, HI, VI, Lc, Rc, BsL, BsR) or a 1-based number. The lanes are DCP channels 1 to 12 in that order, as in ISDCF Doc 4. The track is widened to the smallest DCP sound layout that has every named lane, and the 5.1, 7.1, HI and VI labels follow the lanes the map fills
+- **Packaged channel count** via `create --audio-channels 2|6|8|16`: the sound track is filled with silent channels up to the count, so a stereo source ships in a 16-channel container without an upmix. Without the flag 5.1 and 7.1 sources are widened to 16 and every other source is packaged at its own width. The rear surrounds of 7.1 are DCP channels 11 and 12, so 7.1 with a count of 8 is refused. A source wider than the count is refused, with `--audio-map` to fold channels instead
 - **Stereo→5.1 upmix** at create via `create --upmix a|b`
 - **Audio delay** via `create --audio-delay <ms>` (positive later, negative earlier), keeping the running time
 - **Filename channel auto-routing**: point `create --audio` at a directory of mono `name_L.wav`/`_R`/`_C`/`_Lfe`/`_Ls`/`_Rs`… files. The suffix follows the last `_`, `.`, `-` or space, so `name.L.wav` and `name-L.wav` work too, and a file named only by its channel, such as `FL.wav`, is that channel. In the GUI, mono WAVs with one name and a channel suffix become one channel set on the Sound track when dropped on Assets. A file whose suffix names no lane goes to C, two files on one lane are summed, and `--audio-map` rows are the files in lane order, then by name
@@ -603,11 +603,15 @@ dcpwizard create --title "My Film" --video ./j2k --audio ./audio.wav \
 # CPL asset, distinct from open --subtitle. Same input formats. Carried through
 # every CPL path: single-reel, reel splitting, versions (a `ccap` manifest field),
 # and VF (--add-ccap/--replace-ccap REEL=PATH). Written as ST 429-12
-# <tt:ClosedCaption>, the element that namespace declares.
+# <tt:ClosedCaption>, the element that namespace declares. A caption line can have
+# 32 characters and a caption 3 lines, and a file past either is refused before the
+# encode. --subtitle-wrap 32 wraps the lines of --ccap too.
 dcpwizard create --title "My Film" --video movie.mov \
     --output ./dcp --ccap captions.srt --ccap-language en
 
-# Accessibility channels: label 0-based index 6 as HI and 7 as VI-N (1-based channels 7 and 8)
+# Accessibility channels: which 0-based channels of the WAV are HI and VI-N. They
+# are packaged on DCP channels 7 and 8. With --audio-map or a directory of channel
+# WAVs, use the HI and VI lanes instead.
 dcpwizard create --title "My Film" --video ./j2k --audio ./8ch.wav \
     --output ./dcp --hi-channel 6 --vi-channel 7
 

@@ -3,6 +3,10 @@
 // into one interleaved multichannel WAV in the canonical DCP channel order.
 
 use crate::audio_map::{AppliedAudioMap, parse_audio_map};
+use crate::sound_layout::{
+    HEARING_IMPAIRED_LANE, LEFT_CENTRE_LANE, LEFT_REAR_SURROUND_LANE, RIGHT_CENTRE_LANE,
+    RIGHT_REAR_SURROUND_LANE, VISUALLY_IMPAIRED_LANE,
+};
 use postkit::audio_mix_matrix::{MixMatrix, mix_wav_files};
 use std::path::{Path, PathBuf};
 
@@ -16,12 +20,12 @@ pub fn channel_index(suffix: &str) -> Option<usize> {
         "lfe" | "sub" => Some(3),
         "ls" | "sl" | "lss" => Some(4),
         "rs" | "sr" | "rss" => Some(5),
-        "lc" => Some(6),
-        "rc" => Some(7),
-        "bsl" | "lrs" | "lsr" => Some(8),
-        "bsr" | "rrs" | "rsr" => Some(9),
-        "hi" => Some(14),
-        "vi" | "vin" => Some(15),
+        "hi" => Some(HEARING_IMPAIRED_LANE),
+        "vi" | "vin" => Some(VISUALLY_IMPAIRED_LANE),
+        "lc" => Some(LEFT_CENTRE_LANE),
+        "rc" => Some(RIGHT_CENTRE_LANE),
+        "bsl" | "lrs" | "lsr" => Some(LEFT_REAR_SURROUND_LANE),
+        "bsr" | "rrs" | "rsr" => Some(RIGHT_REAR_SURROUND_LANE),
         _ => None,
     }
 }
@@ -179,8 +183,8 @@ mod tests {
             ("LFE", 3),
             ("sl", 4),
             ("SR", 5),
-            ("BSL", 8),
-            ("bsr", 9),
+            ("BSL", 10),
+            ("bsr", 11),
         ] {
             let path = PathBuf::from(format!("/media/{name}.wav"));
             assert_eq!(
@@ -195,7 +199,7 @@ mod tests {
     }
 
     #[test]
-    fn side_and_rear_surround_names_take_the_dcpomatic_lanes() {
+    fn channel_names_take_the_isdcf_lanes() {
         for (name, lane) in [
             ("fl", 0),
             ("fr", 1),
@@ -204,10 +208,14 @@ mod tests {
             ("sr", 5),
             ("Lss", 4),
             ("Rss", 5),
-            ("Lrs", 8),
-            ("Lsr", 8),
-            ("Rrs", 9),
-            ("Rsr", 9),
+            ("Lrs", 10),
+            ("Lsr", 10),
+            ("Rrs", 11),
+            ("Rsr", 11),
+            ("HI", 6),
+            ("VI", 7),
+            ("Lc", 8),
+            ("Rc", 9),
         ] {
             assert_eq!(channel_index(name), Some(lane), "{name}");
         }
@@ -271,7 +279,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let d = dir.path();
         let names = ["FL", "FR", "FC", "LFE", "SL", "SR", "BSL", "BSR"];
-        let lanes = [0, 1, 2, 3, 4, 5, 8, 9];
+        let lanes = [0, 1, 2, 3, 4, 5, 10, 11];
         let mut expected = vec![0; 16];
         for (index, (name, lane)) in names.into_iter().zip(lanes).enumerate() {
             let value = FULL_SCALE / 20 * (index as i32 + 1);

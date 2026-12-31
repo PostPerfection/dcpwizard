@@ -5,6 +5,7 @@
 //! Each check still lives in the module that owns it, and this runs them in one
 //! order over one description of the job.
 
+use postkit::hints::{CueRule, HintCue, MOST_CUE_LINES, SubtitleCues, first_offence};
 use std::path::{Path, PathBuf};
 
 use postkit::colour::ColourSpace;
@@ -58,6 +59,9 @@ pub struct CreatePlan {
     pub audio_map: Option<String>,
     /// Whether the stereo-to-5.1 upmix is in use.
     pub upmix: bool,
+    pub audio_input_order: crate::mxf_wrap::AudioInputOrder,
+    pub hi_channel: Option<u32>,
+    pub vi_channel: Option<u32>,
     /// How many channels the packaged sound track is filled to. None leaves the
     /// wrap's own rule, which widens 5.1 to 16 and touches nothing else.
     pub audio_channels: Option<u32>,
@@ -66,8 +70,10 @@ pub struct CreatePlan {
     pub subtitle: Option<PathBuf>,
     pub additional_subtitle_languages: Vec<String>,
     pub subtitle_font: Option<PathBuf>,
+    pub subtitle_wrap: Option<usize>,
     pub subtitle_valign: Option<String>,
     pub ccap: Option<PathBuf>,
+    pub version_ccaps: Vec<PathBuf>,
     pub burn_subtitle: Option<PathBuf>,
     pub burn_subtitle_font: Option<PathBuf>,
     pub burn_style: BurnStyleOverrides,
@@ -118,14 +124,19 @@ impl Default for CreatePlan {
             channel_files: Vec::new(),
             audio_map: None,
             upmix: false,
+            audio_input_order: Default::default(),
+            hi_channel: None,
+            vi_channel: None,
             audio_channels: None,
             audio_language: None,
             loudness_target: None,
             subtitle: None,
             additional_subtitle_languages: Vec::new(),
             subtitle_font: None,
+            subtitle_wrap: None,
             subtitle_valign: None,
             ccap: None,
+            version_ccaps: Vec::new(),
             burn_subtitle: None,
             burn_subtitle_font: None,
             burn_style: BurnStyleOverrides::default(),
@@ -158,6 +169,28 @@ impl CreatePlan {
     /// demuxed from the picture does not exist yet, so neither is readable here.
     pub fn packaged_wav(&self) -> Option<&Path> {
         self.audio.as_deref().filter(|path| path.is_file())
+    }
+
+    pub fn soundtrack_source(&self) -> crate::isdcf_title::SoundtrackSource<'_> {
+        use crate::isdcf_title::PictureSound;
+
+        crate::isdcf_title::SoundtrackSource {
+            audio: self.audio.as_deref(),
+            channel_files: (!self.channel_files.is_empty()).then_some(&self.channel_files),
+            picture_sound: match &self.timeline {
+                Some(timeline) => Some(PictureSound::Timeline(timeline)),
+                None => self.video_file().map(PictureSound::Video),
+            },
+            audio_map: self.audio_map.as_deref(),
+            upmix: self.upmix,
+            input_order: self.audio_input_order,
+            hi_channel: self.hi_channel,
+            vi_channel: self.vi_channel,
+        }
+    }
+
+    pub fn sound_layout(&self) -> Result<Option<crate::sound_layout::SoundLayout>, String> {
+        crate::isdcf_title::build_sound_layout(&self.soundtrack_source())
     }
 
     fn is_codestreams(&self) -> bool {
@@ -661,17 +694,16 @@ pub(crate) fn content_channels(plan: &CreatePlan) -> Option<u32> {
     }
 }
 
-/// Filling adds silent channels, so a source wider than the count asked for has
-/// nowhere to go. The wrap refuses it too, and this says so before the encode.
 fn check_audio_channels(plan: &CreatePlan) -> Result<(), String> {
-    let Some(packaged) = plan.audio_channels else {
-        return Ok(());
-    };
-    crate::mxf_wrap::check_packaged_channel_count(packaged)?;
-    let Some(content) = content_channels(plan) else {
-        return Ok(());
-    };
-    crate::mxf_wrap::check_source_fits_packaged_channels(content, packaged)
+    if let Some(packaged) = plan.audio_channels {
+        crate::mxf_wrap::check_packaged_channel_count(packaged)?;
+    }
+    let requested =
+        crate::atmos_track::packaged_sound_channels(plan.audio_channels, plan.atmos.as_deref());
+    match plan.sound_layout()? {
+        Some(layout) => layout.packaged_channels(requested).map(|_| ()),
+        None => Ok(()),
+    }
 }
 
 fn check_loudness_target(plan: &CreatePlan) -> Result<(), String> {
@@ -777,7 +809,80 @@ fn check_timed_text(plan: &CreatePlan) -> Result<(), String> {
         crate::subtitle::check_timed_text_readable(path, plan.fps, plan.subtitle_font.as_deref())?;
         check_supplied_xml_fits_the_picture(plan, path)?;
     }
+    if let Some(ccap) = plan.ccap.as_deref().filter(|path| path.exists()) {
+        check_caption_limits(ccap, plan.fps, plan.subtitle_wrap)?;
+    }
+    for ccap in plan.version_ccaps.iter().filter(|path| path.exists()) {
+        check_caption_limits(ccap, plan.fps, None)?;
+    }
     Ok(())
+}
+
+const MOST_CAPTION_LINE_CHARACTERS: usize = 32;
+
+const CAPTION_LIMITS: [CueRule; 2] = [
+    CueRule {
+        offends: |context| {
+            context
+                .cue
+                .lines
+                .iter()
+                .any(|line| line.chars().count() > MOST_CAPTION_LINE_CHARACTERS)
+        },
+        say: |file, at| {
+            format!(
+                "a closed caption line in {file} at {at} is longer than \
+                 {MOST_CAPTION_LINE_CHARACTERS} characters, the most a caption line can have: \
+                 break it in the file, or wrap a file given with --ccap with --subtitle-wrap \
+                 {MOST_CAPTION_LINE_CHARACTERS}"
+            )
+        },
+    },
+    CueRule {
+        offends: |context| context.cue.lines.len() > MOST_CUE_LINES,
+        say: |file, at| {
+            format!(
+                "the closed caption in {file} at {at} has more than {MOST_CUE_LINES} lines once \
+                 it is wrapped, and {MOST_CUE_LINES} is the most a caption can have: split it \
+                 into two cues"
+            )
+        },
+    },
+];
+
+fn check_caption_limits(path: &Path, fps: u32, wrap_cols: Option<usize>) -> Result<(), String> {
+    use postkit::subtitle_formats::{
+        load::{SubtitleInputKind, detect_subtitle_kind, load_styled_cues},
+        wrap::wrap_styled,
+    };
+
+    let cues = if detect_subtitle_kind(path)? == SubtitleInputKind::DcpXml {
+        crate::subtitle_extract::read_subtitle_asset(path)?
+            .iter()
+            .map(|cue| HintCue {
+                start_ms: cue.start_ms,
+                end_ms: cue.end_ms,
+                lines: crate::hints::cue_lines(&cue.text),
+            })
+            .collect()
+    } else {
+        load_styled_cues(path, f64::from(fps))?
+            .cues
+            .iter()
+            .map(|cue| match wrap_cols.filter(|columns| *columns > 0) {
+                Some(columns) => crate::hints::hint_cue(&wrap_styled(cue, columns)),
+                None => crate::hints::hint_cue(cue),
+            })
+            .collect()
+    };
+    let file = SubtitleCues {
+        file: crate::hints::short_name(path),
+        cues,
+    };
+    CAPTION_LIMITS
+        .iter()
+        .find_map(|limit| first_offence(std::slice::from_ref(&file), f64::from(fps), limit))
+        .map_or(Ok(()), |offence| Err(offence.text))
 }
 
 fn check_supplied_xml_fits_the_picture(plan: &CreatePlan, path: &Path) -> Result<(), String> {
@@ -1486,6 +1591,65 @@ mod tests {
             refusals[2].contains("Atmos input not found"),
             "{refusals:?}"
         );
+    }
+
+    #[test]
+    fn a_caption_past_the_line_limits_is_refused_unless_the_wrap_fixes_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let captions = |name: &str, text: &str| {
+            let path = dir.path().join(name);
+            std::fs::write(&path, format!("1\n00:00:01,000 --> 00:00:03,000\n{text}\n")).unwrap();
+            path
+        };
+        let mut plan = plan_with_picture(dir.path().join("j2k"));
+
+        plan.ccap = Some(captions("fits.srt", &"x".repeat(32)));
+        assert_eq!(check_before_encode(&plan), Ok(()));
+
+        let long = captions(
+            "long.srt",
+            "This caption line is much longer than 32 characters",
+        );
+        plan.ccap = Some(long.clone());
+        let error = only_refusal(&plan);
+        assert!(
+            error.contains("long.srt at 00:00:01") && error.contains("--subtitle-wrap 32"),
+            "{error}"
+        );
+        plan.subtitle_wrap = Some(32);
+        assert_eq!(check_before_encode(&plan), Ok(()));
+
+        plan.ccap = Some(captions("wraps_to_four.srt", &"word ".repeat(22)));
+        let error = only_refusal(&plan);
+        assert!(error.contains("more than 3 lines"), "{error}");
+
+        plan.ccap = None;
+        plan.version_ccaps = vec![long];
+        let error = only_refusal(&plan);
+        assert!(
+            error.contains("long.srt"),
+            "the wrap is not applied to versions: {error}"
+        );
+    }
+
+    #[test]
+    fn a_supplied_caption_xml_is_held_to_the_line_limits() {
+        let dir = tempfile::tempdir().unwrap();
+        let xml = dir.path().join("captions.xml");
+        std::fs::write(
+            &xml,
+            format!(
+                "<dcst:SubtitleReel xmlns:dcst=\"http://www.smpte-ra.org/schemas/428-7/2014/DCST\">\
+                 <dcst:TimeCodeRate>24</dcst:TimeCodeRate><dcst:SubtitleList><dcst:Font>\
+                 <dcst:Subtitle TimeIn=\"00:00:00:00\" TimeOut=\"00:00:00:01\">\
+                 <dcst:Text>{}</dcst:Text></dcst:Subtitle>\
+                 </dcst:Font></dcst:SubtitleList></dcst:SubtitleReel>",
+                "x".repeat(33)
+            ),
+        )
+        .unwrap();
+        let error = check_caption_limits(&xml, 24, None).unwrap_err();
+        assert!(error.contains("captions.xml"), "{error}");
     }
 
     /// A caption track is timed text the package carries, so burning that same

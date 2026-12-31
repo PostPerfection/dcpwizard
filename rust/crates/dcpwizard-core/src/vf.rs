@@ -996,17 +996,26 @@ fn prepare_asset(
             }
             _ => None,
         };
+        let mut mca_config = None;
         let input_path = match mxf_type {
             crate::mxf_wrap::MxfType::PcmAudio
             | crate::mxf_wrap::MxfType::PcmAudioWithAtmosSync => {
-                match crate::mxf_wrap::prepare_packaged_channels(
-                    input,
-                    &packaged_sound,
-                    crate::mxf_wrap::AudioInputOrder::default(),
-                    packaged_channels,
-                ) {
-                    Ok(true) => packaged_sound.clone(),
-                    Ok(false) => input.to_path_buf(),
+                let prepared = crate::dcp::DcpConfig::default()
+                    .sound_layout_of(input)
+                    .and_then(|layout| {
+                        let rewritten = crate::mxf_wrap::prepare_packaged_channels(
+                            input,
+                            &packaged_sound,
+                            &layout,
+                            packaged_channels,
+                        )?;
+                        let wav = if rewritten { &packaged_sound } else { input };
+                        let channels = usize::from(crate::mxf_wrap::wav_channels(wav)?);
+                        mca_config = layout.mca_config(channels, None, None);
+                        Ok(wav.to_path_buf())
+                    });
+                match prepared {
+                    Ok(wav) => wav,
                     Err(e) => {
                         tracing::error!("audio preparation failed: {e}");
                         return None;
@@ -1021,7 +1030,7 @@ fn prepare_asset(
             mxf_type,
             frame_rate: fps,
             encryption: key.as_ref().map(crate::reel::mxf_enc),
-            mca_config: None,
+            mca_config,
             asset_uuid: Some(*id.as_bytes()),
         };
         let wrapped = crate::mxf_wrap::wrap_mxf_result(&wrap_config);

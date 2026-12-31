@@ -4,9 +4,11 @@
 //! back via asdcplib.
 
 use dcpwizard_core::dcp::{DcpConfig, create_dcp};
+use dcpwizard_core::mxf_wrap::AudioInputOrder;
 use dcpwizard_core::pad::generate_black_frame;
 use dcpwizard_core::probe::ffmpeg_has_encoder;
 use dcpwizard_core::sign_language::{BLOCK_BYTES, DCP_SOUND_CHANNELS, build_slvs_sound};
+use dcpwizard_core::sound_layout::SoundLayout;
 use std::path::Path;
 
 const FPS: u32 = 24;
@@ -147,9 +149,9 @@ fn sign_language_dcp_labels_channel_15_and_validates() {
 
     // build the combined 16-channel SLVS sound track
     let combined = dir.path().join("slvs_sound.wav");
-    let main_channels =
-        build_slvs_sound(&sign, Some(&main_wav), 0, FPS, &combined).expect("build slvs sound");
-    assert_eq!(main_channels, 6);
+    let main_layout = SoundLayout::of_source(6, AudioInputOrder::Canonical51, None, None).unwrap();
+    let sound_layout = build_slvs_sound(&sign, Some((&main_wav, &main_layout)), 0, FPS, &combined)
+        .expect("build slvs sound");
 
     // channel 15 carries the packing header: MARKER, Lv, Lb=288000, Le, MARKER
     let ch15 = channel_15_bytes(&combined, 20);
@@ -187,7 +189,7 @@ fn sign_language_dcp_labels_channel_15_and_validates() {
         j2k_dir: Some(content),
         audio_path: Some(combined),
         sign_language_lang: Some("sgn-ase".into()),
-        sign_language_main_channels: Some(6),
+        sound_layout: Some(sound_layout),
         ..Default::default()
     };
     assert_eq!(create_dcp(&config), 0, "create must succeed");

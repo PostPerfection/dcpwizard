@@ -18,8 +18,9 @@ const ITEM_COLOUR_ROUTE: crate::encode::XyzRoute = crate::encode::XyzRoute::Comp
 
 /// The sound every reel of the composition has to agree on, read off the
 /// feature's packaged track.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct JobSound {
+    pub layout: crate::sound_layout::SoundLayout,
     pub channels: u32,
     pub sample_rate: u32,
     pub bits: u16,
@@ -182,21 +183,18 @@ fn build_one_item_reel(
              to sit in: its reel is picture only"
         );
     }
-    if let Some(sound) = format.sound {
+    if let Some(sound) = &format.sound {
         let wav = work.join("sound.wav");
-        build_item_sound(item, &sound, format.fps, frames, work, &wav)?;
+        build_item_sound(item, sound, format.fps, frames, work, &wav)?;
         let sound_uuid = uuid::Uuid::new_v4();
         let sound_name = format!("item_sound_{sound_uuid}.mxf");
         let sound_path = settings.output_dir.join(&sound_name);
         let key = mint_item_key(settings, crate::encrypt::KeyType::Mdak, &sound_uuid)?;
-        let mca_config =
-            crate::mxf_wrap::build_mca_config(sound.channels, sound.channels, None, None).map(
-                |labels| postkit::mxf_wrap::McaConfig {
-                    labels,
-                    spoken_language: settings.audio_language.clone(),
-                    soundfield_group: None,
-                },
-            );
+        let mca_config = sound.layout.mca_config(
+            sound.channels as usize,
+            settings.audio_language.clone(),
+            None,
+        );
         if crate::mxf_wrap::wrap_mxf_files(
             vec![wav],
             &sound_path,
@@ -402,9 +400,21 @@ fn build_item_sound(
     let source_channels = item_sound
         .as_ref()
         .map_or(0, |item_sound| u32::from(item_sound.channels));
-    let carried = source_channels.min(sound.channels);
+    let item_layout = crate::sound_layout::SoundLayout::of_source(
+        source_channels as usize,
+        crate::mxf_wrap::AudioInputOrder::Canonical51,
+        None,
+        None,
+    )?;
     let mut lanes = vec![format!("pan={}c", sound.channels)];
-    lanes.extend((0..carried).map(|c| format!("c{c}=c{c}")));
+    lanes.extend(
+        item_layout
+            .lane_of_source_channel()
+            .iter()
+            .enumerate()
+            .filter(|(_, lane)| **lane < sound.channels as usize)
+            .map(|(channel, lane)| format!("c{lane}=c{channel}")),
+    );
     let pan = lanes.join("|");
 
     let mut command = std::process::Command::new("ffmpeg");
@@ -460,13 +470,17 @@ fn build_item_sound(
 }
 
 /// The sound the item reels have to match, read off the feature's packaged WAV.
-pub fn job_sound(packaged_audio: &Path) -> Result<JobSound, String> {
+pub fn job_sound(
+    packaged_audio: &Path,
+    layout: &crate::sound_layout::SoundLayout,
+) -> Result<JobSound, String> {
     let info = crate::reel::parse_wav(packaged_audio)?;
     let channels = u32::from(crate::mxf_wrap::wav_channels(packaged_audio)?);
     if channels == 0 || info.block_align == 0 {
         return Err(format!("{} declares no channels", packaged_audio.display()));
     }
     Ok(JobSound {
+        layout: layout.clone(),
         channels,
         sample_rate: info.sample_rate,
         bits: (info.block_align * 8 / channels) as u16,
@@ -497,6 +511,9 @@ pub fn job_sound_from_track_file(track: &Path) -> Result<JobSound, String> {
         ));
     }
     Ok(JobSound {
+        layout: crate::sound_layout::SoundLayout::of_packaged_count(
+            descriptor.channel_count as usize,
+        ),
         channels: descriptor.channel_count,
         sample_rate: (rate.numerator / rate.denominator) as u32,
         bits: descriptor.quantization_bits as u16,
@@ -647,6 +664,7 @@ mod tests {
     #[test]
     fn a_sound_width_the_wrapper_cannot_write_is_refused_by_name() {
         let sound = JobSound {
+            layout: crate::sound_layout::SoundLayout::of_packaged_count(6),
             channels: 6,
             sample_rate: 48_000,
             bits: 32,
@@ -654,7 +672,12 @@ mod tests {
         let error = sound.ffmpeg_codec().unwrap_err();
         assert!(error.contains("32-bit"), "{error}");
         assert_eq!(
-            JobSound { bits: 24, ..sound }.ffmpeg_codec().unwrap(),
+            JobSound {
+                bits: 24,
+                ..sound.clone()
+            }
+            .ffmpeg_codec()
+            .unwrap(),
             "pcm_s24le"
         );
         assert_eq!(
@@ -678,9 +701,11 @@ mod tests {
             writer.write_sample(0i32).unwrap();
         }
         writer.finalize().unwrap();
+        let layout = crate::sound_layout::SoundLayout::of_packaged_count(6);
         assert_eq!(
-            job_sound(&wav).unwrap(),
+            job_sound(&wav, &layout).unwrap(),
             JobSound {
+                layout: layout.clone(),
                 channels: 6,
                 sample_rate: 48_000,
                 bits: 24,

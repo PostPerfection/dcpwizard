@@ -72,6 +72,8 @@ pub struct DcpConfig {
     pub hi_channel: Option<u32>,
     /// Sound channel index carrying the Visually Impaired (VI-N) narration track.
     pub vi_channel: Option<u32>,
+    #[serde(default)]
+    pub sound_layout: Option<crate::sound_layout::SoundLayout>,
     /// Black-frame + silence padding prepended at the head of the program. A
     /// duration with a unit: frames (`48f`) or seconds (`2s`). Head padding
     /// shifts the program, so supplied SRT subtitles are re-timed by this offset.
@@ -99,10 +101,6 @@ pub struct DcpConfig {
     /// WAV with the packed VP9 program on channel 15 (see `sign_language`).
     #[serde(default)]
     pub sign_language_lang: Option<String>,
-    /// Leading main-audio channel count under an SLVS track, for the SLVS MCA
-    /// config's soundfield layout (0 = SLVS-only, no leading soundfield).
-    #[serde(default)]
-    pub sign_language_main_channels: Option<u32>,
     /// RFC 5646 language the main soundtrack is spoken in. Names the audio in an
     /// ISDCF content title.
     #[serde(default)]
@@ -157,6 +155,35 @@ impl DcpConfig {
     /// Whether any library item is joined onto this build.
     pub fn has_library_items(&self) -> bool {
         !self.head_items.is_empty() || !self.tail_items.is_empty()
+    }
+
+    pub fn sound_layout_of(
+        &self,
+        audio: &std::path::Path,
+    ) -> Result<crate::sound_layout::SoundLayout, String> {
+        if let Some(layout) = &self.sound_layout
+            && self.audio_path.as_deref() == Some(audio)
+        {
+            return Ok(layout.clone());
+        }
+        crate::sound_layout::SoundLayout::of_source(
+            usize::from(crate::mxf_wrap::wav_channels(audio)?),
+            self.audio_input_order,
+            self.hi_channel,
+            self.vi_channel,
+        )
+    }
+
+    pub fn sound_mca_config(
+        &self,
+        layout: &crate::sound_layout::SoundLayout,
+        packaged_channels: usize,
+    ) -> Option<postkit::mxf_wrap::McaConfig> {
+        layout.mca_config(
+            packaged_channels,
+            self.audio_language.clone(),
+            self.sign_language_lang.as_deref(),
+        )
     }
 }
 
@@ -337,16 +364,12 @@ impl ProgressSink for NoProgress {
 /// silence as long as the picture. Interop asks for neither and stays picture
 /// only. Returns the silent WAV, or None when the standard or the picture leaves
 /// nothing to fill.
-fn silent_sound_fill(config: &DcpConfig, fps: u32) -> Result<Option<PathBuf>, String> {
-    if config.standard != crate::Standard::Smpte {
-        return Ok(None);
-    }
-    let frames = config
-        .j2k_dir
-        .as_ref()
-        .map(|dir| crate::reel::collect_frames(dir).len() as u64)
-        .unwrap_or(0);
-    if frames == 0 {
+pub(crate) fn silent_sound_fill(
+    config: &DcpConfig,
+    frames: u64,
+    fps: u32,
+) -> Result<Option<PathBuf>, String> {
+    if config.standard != crate::Standard::Smpte || frames == 0 {
         return Ok(None);
     }
     let channels = crate::atmos_track::packaged_sound_channels(
@@ -578,15 +601,17 @@ pub fn create_dcp_with_progress(
         }
     }
 
+    let mut source_layout = None;
     let prepared_audio = match config.audio_path.as_ref().filter(|path| path.exists()) {
         Some(path) => {
             let output = config
                 .output_dir
                 .join(format!(".dcpwizard_audio_{}.wav", uuid::Uuid::new_v4()));
-            match crate::mxf_wrap::prepare_packaged_channels(
+            let layout = config.sound_layout_of(path)?;
+            let prepared = match crate::mxf_wrap::prepare_packaged_channels(
                 path,
                 &output,
-                config.audio_input_order,
+                &layout,
                 crate::atmos_track::packaged_sound_channels(
                     config.audio_channels,
                     config.atmos_path.as_deref(),
@@ -597,17 +622,30 @@ pub fn create_dcp_with_progress(
                 Err(e) => {
                     return Err(format!("audio preparation failed: {e}"));
                 }
-            }
+            };
+            source_layout = Some(layout);
+            prepared
         }
         // a build that brought no sound can still ship without one, so a fill
         // that cannot be written is worth a warning and nothing more
-        None => match silent_sound_fill(config, fps) {
+        None => match silent_sound_fill(
+            config,
+            crate::reel::collect_frames(j2k_dir).len() as u64,
+            fps,
+        ) {
             Ok(path) => path,
             Err(e) => {
                 tracing::warn!("no silent sound track: {e}");
                 None
             }
         },
+    };
+
+    let sound_layout = match (source_layout, prepared_audio.as_ref()) {
+        (None, Some(silence)) => Some(crate::sound_layout::SoundLayout::of_packaged_count(
+            usize::from(crate::mxf_wrap::wav_channels(silence)?),
+        )),
+        (layout, _) => layout,
     };
 
     // multi-reel path is opt-in; the single-reel path below is unchanged
@@ -622,6 +660,7 @@ pub fn create_dcp_with_progress(
         if let Some(path) = prepared_audio.as_ref() {
             reel_config.audio_path = Some(path.clone());
         }
+        reel_config.sound_layout = sound_layout;
         progress.stage(10, "assembling reels");
         let code = crate::reel::create_multi_reel_dcp(&reel_config, fps);
         if let Some(path) = prepared_audio {
@@ -791,59 +830,17 @@ pub fn create_dcp_with_progress(
             Ok(k) => k,
             Err(()) => return Err("minting the sound content key failed".into()),
         };
-        // labels follow the content, counts follow the container: the fill added
-        // silent channels the soundfield must not claim, so the source is probed
-        // for the layout and the prepared file for the width
-        let content_source = config.audio_path.as_deref().unwrap_or(audio_path.as_path());
-        let (content_channels, packaged_channels) = match (
-            crate::mxf_wrap::wav_channels(content_source),
-            crate::mxf_wrap::wav_channels(audio_path),
-        ) {
-            (Ok(content), Ok(packaged)) => (content as u32, packaged as u32),
-            (Err(e), _) | (_, Err(e)) => {
-                return Err(e);
-            }
-        };
-        // sign-language: override the MCA config so channel 15 is labelled SLVS
-        // (the audio is already the combined 16-channel track). Otherwise derive
-        // the layout from the channel count plus any HI/VI channels.
-        let mca_labels = if let Some(lang) = config.sign_language_lang.as_ref() {
-            let main_ch = config.sign_language_main_channels.unwrap_or(0);
-            let main =
-                crate::mxf_wrap::build_mca_config(main_ch, main_ch, None, None).unwrap_or_default();
-            Some(crate::sign_language::slvs_mca_config(
-                &main,
-                main_ch as usize,
-                lang,
-            ))
-        } else {
-            crate::mxf_wrap::build_mca_config(
-                content_channels,
-                packaged_channels,
-                config.hi_channel,
-                config.vi_channel,
-            )
-        };
-        let mca_config = mca_labels.map(|labels| postkit::mxf_wrap::McaConfig {
-            labels,
-            spoken_language: config.audio_language.clone(),
-            soundfield_group: None,
-        });
-        // MainSoundConfiguration for the CPL metadata asset, from the same counts
-        // as the MCA labels (silent fill channels become '-').
-        let configuration = crate::cpl::main_sound_configuration(
-            content_channels,
-            packaged_channels,
-            config.hi_channel,
-            config.vi_channel,
-        );
+        let packaged_channels = usize::from(crate::mxf_wrap::wav_channels(audio_path)?);
+        let sound_layout = sound_layout.expect("a sound track to wrap has a layout");
+        let mca_config = config.sound_mca_config(&sound_layout, packaged_channels);
+        let configuration = sound_layout.main_sound_configuration(packaged_channels);
         let sample_rate = crate::mxf_wrap::wav_sample_rate(audio_path).unwrap_or(48000);
         main_sound = Some(crate::cpl::MainSound {
             configuration,
             sample_rate,
         });
         if config.has_library_items() {
-            job_sound = Some(crate::library_reel::job_sound(audio_path)?);
+            job_sound = Some(crate::library_reel::job_sound(audio_path, &sound_layout)?);
         }
         // when padding, extend the PCM with silence so the sound stays aligned
         // with the padded picture (sample-accurate at frame edges)

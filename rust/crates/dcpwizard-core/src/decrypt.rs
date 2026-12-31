@@ -404,6 +404,11 @@ pub(crate) fn process_sound(
     let ad = reader
         .audio_descriptor()
         .map_err(|e| format!("read audio descriptor: {e}"))?;
+    let mca_labels = reader
+        .mca_label_subdescriptors()
+        .map_err(|e| format!("cannot read the MCA labels of {}: {e}", src.display()))?;
+    let mca_config =
+        crate::sound_layout::mca_config_of_track(&mca_labels, ad.channel_count as usize);
     let (mut dec, mut hmac) = keys.decrypt_and_hmac_contexts(&info, "sound")?;
 
     let work = out_dir.join(format!(".decrypt_{}", uuid::Uuid::new_v4()));
@@ -431,7 +436,7 @@ pub(crate) fn process_sound(
         mxf_type,
         fps,
         None,
-        None,
+        mca_config,
         Some(*asset_id.as_bytes()),
     );
     let _ = std::fs::remove_dir_all(&work);

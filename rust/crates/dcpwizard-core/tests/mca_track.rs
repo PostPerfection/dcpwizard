@@ -1,7 +1,7 @@
 //! End-to-end MCA labelling: a 6-channel WAV wraps to a PCM MXF that carries
 //! ST 429-12 / 377-4 channel-label subdescriptors, read back via asdcplib.
 
-use dcpwizard_core::mxf_wrap::{MxfType, MxfWrapConfig, build_mca_config, wrap_mxf_result};
+use dcpwizard_core::mxf_wrap::{MxfType, MxfWrapConfig, wrap_mxf_result};
 use std::io::Write;
 
 /// Minimal RIFF/WAVE with `channels` 24-bit 48 kHz channels and one frame of
@@ -33,12 +33,6 @@ fn write_wav(path: &std::path::Path, channels: u16) {
 
 #[test]
 fn six_channel_wav_wraps_with_mca_labels() {
-    // the auto-derived config for 6 channels is 5.1
-    assert_eq!(
-        build_mca_config(6, 6, None, None).as_deref(),
-        Some("51(L,R,C,LFE,Ls,Rs)")
-    );
-
     let dir = tempfile::tempdir().unwrap();
     let wav = dir.path().join("sound.wav");
     write_wav(&wav, 6);

@@ -71,6 +71,7 @@ pub mod reel;
 pub mod report;
 pub mod rest_api;
 pub mod sign_language;
+pub mod sound_layout;
 pub mod source_picture;
 pub mod store;
 pub mod subtitle;

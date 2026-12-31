@@ -7,6 +7,7 @@ use crate::isdcf_name::{
     DEFAULT_CONTAINER_SIZE, IsdcfDate, IsdcfNameInput, SoundtrackChannel, TerritoryType, TextKind,
     isdcf_name,
 };
+use crate::sound_layout::SoundLayout;
 use chrono::Datelike;
 use std::path::{Path, PathBuf};
 
@@ -37,42 +38,11 @@ pub struct SoundtrackSummary {
     pub has_visually_impaired: bool,
 }
 
-/// The soundtrack the packaged channel count carries, read the way the CPL's
-/// `main_sound_configuration` reads it: HI and VI sit outside the main layout,
-/// and a count with no canonical DCP layout carries no channels at all.
-pub fn soundtrack_summary(
-    channel_count: usize,
-    hi_channel: Option<u32>,
-    vi_channel: Option<u32>,
-) -> SoundtrackSummary {
-    let accessibility = hi_channel.is_some() as usize + vi_channel.is_some() as usize;
-    let main_count = channel_count.saturating_sub(accessibility);
-    let channels = match main_count {
-        2 => vec![SoundtrackChannel::Left, SoundtrackChannel::Right],
-        6 | 16 => vec![
-            SoundtrackChannel::Left,
-            SoundtrackChannel::Right,
-            SoundtrackChannel::Centre,
-            SoundtrackChannel::Lfe,
-            SoundtrackChannel::LeftSurround,
-            SoundtrackChannel::RightSurround,
-        ],
-        8 => vec![
-            SoundtrackChannel::Left,
-            SoundtrackChannel::Right,
-            SoundtrackChannel::Centre,
-            SoundtrackChannel::Lfe,
-            SoundtrackChannel::LeftSurround,
-            SoundtrackChannel::RightSurround,
-            SoundtrackChannel::BackSurroundLeft,
-            SoundtrackChannel::BackSurroundRight,
-        ],
-        _ => Vec::new(),
-    };
+pub fn soundtrack_summary(sound: &SoundLayout) -> SoundtrackSummary {
     SoundtrackSummary {
-        channels,
-        has_hearing_impaired: hi_channel.is_some(),
-        has_visually_impaired: vi_channel.is_some(),
+        channels: sound.soundtrack_channels(),
+        has_hearing_impaired: sound.has_hearing_impaired(),
+        has_visually_impaired: sound.has_visually_impaired(),
     }
 }
 
@@ -87,6 +57,7 @@ pub struct SoundtrackSource<'a> {
     pub picture_sound: Option<PictureSound<'a>>,
     pub audio_map: Option<&'a str>,
     pub upmix: bool,
+    pub input_order: crate::mxf_wrap::AudioInputOrder,
     pub hi_channel: Option<u32>,
     pub vi_channel: Option<u32>,
 }
@@ -116,18 +87,7 @@ fn picture_sound_channels(picture_sound: Option<PictureSound>) -> Result<usize, 
     }
 }
 
-// the named sound, else the picture's own, through the map and the upmix the
-// build applies to it
-pub fn build_soundtrack(source: &SoundtrackSource) -> Result<SoundtrackSummary, String> {
-    let channel_count = prepared_channel_count(source)?;
-    Ok(soundtrack_summary(
-        channel_count,
-        source.hi_channel,
-        source.vi_channel,
-    ))
-}
-
-fn prepared_channel_count(source: &SoundtrackSource) -> Result<usize, String> {
+pub fn build_sound_layout(source: &SoundtrackSource) -> Result<Option<SoundLayout>, String> {
     let directory_files = match (source.channel_files, source.audio) {
         (None, Some(dir)) if dir.is_dir() => Some(crate::audio_route::channel_directory_wavs(dir)?),
         _ => None,
@@ -139,21 +99,36 @@ fn prepared_channel_count(source: &SoundtrackSource) -> Result<usize, String> {
         (None, None) => picture_sound_channels(source.picture_sound)?,
     };
     if read_count == 0 {
-        return Ok(0);
+        return Ok(None);
     }
-    let mapped_count = match (channel_set, source.audio_map) {
-        (Some(files), audio_map) => {
-            crate::audio_route::channel_set_matrix(files, audio_map)?.output_channels()
-        }
-        (None, Some(spec)) => {
-            crate::audio_map::parse_audio_map(spec, read_count)?.output_channels()
-        }
-        (None, None) => read_count,
+    let map = match (channel_set, source.audio_map) {
+        (Some(files), audio_map) => Some(crate::audio_route::channel_set_matrix(files, audio_map)?),
+        (None, Some(spec)) => Some(crate::audio_map::parse_audio_map(spec, read_count)?),
+        (None, None) => None,
     };
-    if source.upmix {
-        return Ok(crate::mxf_wrap::CANONICAL_51_CHANNELS as usize);
+    if let Some(map) = map.filter(|_| !source.upmix) {
+        if source.hi_channel.is_some() || source.vi_channel.is_some() {
+            return Err(
+                "--hi-channel and --vi-channel label the channels of one WAV, and this sound is \
+                 already placed by --audio-map or by its file names: drop them and use the HI and \
+                 VI lanes"
+                    .to_string(),
+            );
+        }
+        return crate::audio_map::mapped_sound_layout(&map).map(Some);
     }
-    Ok(mapped_count)
+    let channels = if source.upmix {
+        crate::mxf_wrap::CANONICAL_51_CHANNELS as usize
+    } else {
+        read_count
+    };
+    SoundLayout::of_source(
+        channels,
+        source.input_order,
+        source.hi_channel,
+        source.vi_channel,
+    )
+    .map(Some)
 }
 
 // what the ISDCF name of a package is built from
@@ -172,7 +147,10 @@ impl IsdcfNaming<'_> {
     }
 
     pub fn name_with_date(&self, date: Option<IsdcfDate>) -> Result<String, String> {
-        let sound = build_soundtrack(&self.sound)?;
+        let sound = build_sound_layout(&self.sound)?
+            .as_ref()
+            .map(soundtrack_summary)
+            .unwrap_or_default();
         Ok(isdcf_name(&name_input(
             self.config,
             self.options,
@@ -326,6 +304,10 @@ fn today() -> IsdcfDate {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn summary_of(channels: usize, hi: Option<u32>, vi: Option<u32>) -> SoundtrackSummary {
+        soundtrack_summary(&SoundLayout::of_source(channels, Default::default(), hi, vi).unwrap())
+    }
     use crate::isdcf_name::Rating;
     use crate::{ContentType, Resolution, Standard};
     use std::path::PathBuf;
@@ -360,7 +342,7 @@ mod tests {
     }
 
     fn stereo() -> SoundtrackSummary {
-        soundtrack_summary(2, None, None)
+        summary_of(2, None, None)
     }
 
     #[test]
@@ -375,7 +357,7 @@ mod tests {
     fn the_channel_ladder_follows_the_packaged_count() {
         let ladder = [(2, "_20"), (6, "_51"), (16, "_51"), (8, "_71"), (3, "_MOS")];
         for (channel_count, expected) in ladder {
-            let sound = soundtrack_summary(channel_count, None, None);
+            let sound = summary_of(channel_count, None, None);
             let name = isdcf_title(&config(), &options(), &sound, false);
             assert!(
                 name.contains(expected),
@@ -386,7 +368,7 @@ mod tests {
 
     #[test]
     fn accessibility_channels_sit_outside_the_main_layout() {
-        let sound = soundtrack_summary(8, Some(6), Some(7));
+        let sound = summary_of(8, Some(6), Some(7));
         assert_eq!(sound.channels.len(), 6, "eight channels less HI and VI");
         let name = isdcf_title(&config(), &options(), &sound, false);
         assert!(name.contains("_51-HI-VI"), "{name}");
@@ -519,7 +501,7 @@ mod tests {
             temp_version: true,
             ..options()
         };
-        let sound = soundtrack_summary(6, None, None);
+        let sound = summary_of(6, None, None);
 
         let expected = isdcf_name(&IsdcfNameInput {
             title: "My Nice Film".into(),
@@ -613,6 +595,7 @@ mod tests {
             picture_sound: Some(PictureSound::Video(picture)),
             audio_map: None,
             upmix: false,
+            input_order: Default::default(),
             hi_channel: None,
             vi_channel: None,
         }
