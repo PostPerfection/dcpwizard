@@ -11,6 +11,7 @@
 - **`--hi-channel` and `--vi-channel` are refused beside `--audio-map` or a directory of channel WAVs**: use the HI and VI lanes there.
 
 ### Fixed
+- **The surrounds of a video's 7.1 sound are no longer swapped**: the rear pair was on channels 5 and 6 and the side pair on 11 and 12. Rebuild a package made from a video with 7.1 sound. An `--audio-map` that swapped the pairs back has to be removed. A separate WAV is still read as L, R, C, LFE, Lss, Rss, Lrs, Rrs.
 - **7.1, HI and VI are labelled from the command line and the GUI**: a sound placed by `--audio-map`, the Channel mapping grid or channel file names was labelled 5.1 whatever it filled. The MXF labels and the CPL's MainSoundConfiguration now both follow the filled lanes.
 - **The rear surrounds of an eight-channel WAV are on channels 11 and 12**: they were on 7 and 8, the HI and VI channels. The DCP has 16 channels, and `--audio-channels 8` is refused for 7.1.
 - **Sound beside a sign language video keeps its layout**: 7.1, HI, VI and the `lrc-ls-rs-lfe` input order were lost there.
