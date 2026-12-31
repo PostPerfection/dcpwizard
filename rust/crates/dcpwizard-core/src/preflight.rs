@@ -69,9 +69,7 @@ pub struct CreatePlan {
     pub loudness_target: Option<String>,
     pub subtitle: Option<PathBuf>,
     pub additional_subtitle_languages: Vec<String>,
-    pub subtitle_font: Option<PathBuf>,
-    pub subtitle_wrap: Option<usize>,
-    pub subtitle_valign: Option<String>,
+    pub subtitle_options: crate::subtitle::SubtitleOptions,
     pub ccap: Option<PathBuf>,
     pub version_ccaps: Vec<PathBuf>,
     pub burn_subtitle: Option<PathBuf>,
@@ -132,9 +130,7 @@ impl Default for CreatePlan {
             loudness_target: None,
             subtitle: None,
             additional_subtitle_languages: Vec::new(),
-            subtitle_font: None,
-            subtitle_wrap: None,
-            subtitle_valign: None,
+            subtitle_options: crate::subtitle::SubtitleOptions::default(),
             ccap: None,
             version_ccaps: Vec::new(),
             burn_subtitle: None,
@@ -571,7 +567,6 @@ fn check_reel_splitting(plan: &CreatePlan) -> Result<(), String> {
         splitting: plan.reel_length_minutes > 0 || !plan.reel_split_frames.is_empty(),
         stereo_3d: plan.right_eye.is_some(),
         hdr_dci: plan.hdr_dci,
-        markers: !plan.markers.is_empty(),
     })
 }
 
@@ -637,10 +632,9 @@ pub struct ReelSplitContent {
     pub splitting: bool,
     pub stereo_3d: bool,
     pub hdr_dci: bool,
-    pub markers: bool,
 }
 
-/// Reel splitting takes the single-reel package apart, and these three ride on
+/// Reel splitting takes the single-reel package apart, and these two ride on
 /// the whole composition, so the packer would have to drop them.
 pub fn check_reel_split_support(content: &ReelSplitContent) -> Result<(), String> {
     if !content.splitting {
@@ -652,14 +646,8 @@ pub fn check_reel_split_support(content: &ReelSplitContent) -> Result<(), String
     if content.hdr_dci {
         return Err("--hdr-dci is not supported with reel splitting".to_string());
     }
-    if content.markers {
-        return Err(MARKERS_REFUSED_ON_SPLIT.to_string());
-    }
     Ok(())
 }
-
-pub const MARKERS_REFUSED_ON_SPLIT: &str = "--marker is not supported with reel splitting: a \
-    marker offset is relative to its own reel. A split composition gets the default FFOC/LFOC pair";
 
 // with no frame count here the offsets are checked against the packaged length after the encode
 const MARKER_LENGTH_NOT_KNOWN_YET: u64 = u64::MAX;
@@ -806,14 +794,81 @@ fn check_timed_text(plan: &CreatePlan) -> Result<(), String> {
         .flatten()
         .filter(|path| path.exists())
     {
-        crate::subtitle::check_timed_text_readable(path, plan.fps, plan.subtitle_font.as_deref())?;
+        crate::subtitle::check_timed_text_readable(
+            path,
+            plan.fps,
+            plan.subtitle_options.font_path.as_deref(),
+        )?;
         check_supplied_xml_fits_the_picture(plan, path)?;
     }
     if let Some(ccap) = plan.ccap.as_deref().filter(|path| path.exists()) {
-        check_caption_limits(ccap, plan.fps, plan.subtitle_wrap)?;
+        check_caption_limits(ccap, plan.fps, plan.subtitle_options.wrap_cols)?;
+        check_caption_size(plan, ccap, &plan.subtitle_options.for_closed_caption())?;
     }
     for ccap in plan.version_ccaps.iter().filter(|path| path.exists()) {
         check_caption_limits(ccap, plan.fps, None)?;
+        let unwrapped = crate::subtitle::SubtitleOptions {
+            wrap_cols: None,
+            ..plan.subtitle_options.for_closed_caption()
+        };
+        check_caption_size(plan, ccap, &unwrapped)?;
+    }
+    Ok(())
+}
+
+const MOST_CAPTION_XML_BYTES: usize = 256 * 1024;
+
+fn check_caption_size(
+    plan: &CreatePlan,
+    path: &Path,
+    options: &crate::subtitle::SubtitleOptions,
+) -> Result<(), String> {
+    use postkit::subtitle_formats::load::{SubtitleInputKind, detect_subtitle_kind};
+
+    let file = crate::hints::short_name(path);
+    if detect_subtitle_kind(path)? == SubtitleInputKind::DcpXml {
+        let bytes = std::fs::metadata(path)
+            .map_err(|error| format!("cannot read {}: {error}", path.display()))?
+            .len();
+        if bytes > MOST_CAPTION_XML_BYTES as u64 {
+            return Err(format!(
+                "the closed caption XML {file} is {bytes} bytes and {MOST_CAPTION_XML_BYTES} is \
+                 the most a DCP can have: take the indentation and fades out of it, or give the \
+                 captions as an SRT"
+            ));
+        }
+        return Ok(());
+    }
+    let Some(picture_frames) = planned_picture_frames(plan) else {
+        return Ok(());
+    };
+    let trimmed = plan.trim_start_frames + plan.trim_end_frames > 0;
+    let trim = if trimmed && plan.timeline.is_none() {
+        crate::subtitle::SourceTrim {
+            start_frames: plan.trim_start_frames,
+            kept_frames: picture_frames - plan.pad_head_frames - plan.pad_tail_frames,
+        }
+    } else {
+        crate::subtitle::SourceTrim::default()
+    };
+    let cues = crate::subtitle::load_cues_for_package(path, plan.fps)?;
+    let cues = crate::subtitle::trim_wrap_and_reorder(&cues, trim, plan.fps, options);
+    let reels = crate::reel::job_reel_ranges(
+        picture_frames,
+        plan.fps,
+        &plan.reel_split_frames,
+        plan.reel_length_minutes,
+    )?;
+    for (index, reel) in reels.iter().enumerate() {
+        let bytes = crate::subtitle::reel_dcst_bytes(&cues, *reel, plan.fps, options);
+        if bytes > MOST_CAPTION_XML_BYTES {
+            return Err(format!(
+                "the closed captions of {file} in reel {} come to {bytes} bytes of XML and \
+                 {MOST_CAPTION_XML_BYTES} is the most a reel can have: split the film into \
+                 shorter reels with --reel-length or --split-at",
+                index + 1
+            ));
+        }
     }
     Ok(())
 }
@@ -1616,7 +1671,7 @@ mod tests {
             error.contains("long.srt at 00:00:01") && error.contains("--subtitle-wrap 32"),
             "{error}"
         );
-        plan.subtitle_wrap = Some(32);
+        plan.subtitle_options.wrap_cols = Some(32);
         assert_eq!(check_before_encode(&plan), Ok(()));
 
         plan.ccap = Some(captions("wraps_to_four.srt", &"word ".repeat(22)));
@@ -1630,6 +1685,61 @@ mod tests {
             error.contains("long.srt"),
             "the wrap is not applied to versions: {error}"
         );
+    }
+
+    #[test]
+    fn captions_over_the_size_limit_are_refused_until_the_film_is_split() {
+        const CAPTIONS: usize = 1500;
+        let dir = tempfile::tempdir().unwrap();
+        let srt = dir.path().join("many.srt");
+        let time = |second: usize| {
+            format!(
+                "{:02}:{:02}:{:02},000",
+                second / 3600,
+                second / 60 % 60,
+                second % 60
+            )
+        };
+        let text: String = (0..CAPTIONS)
+            .map(|index| {
+                format!(
+                    "{}\n{} --> {}\nthis line has thirty characters\nand so does this one below it\n\n",
+                    index + 1,
+                    time(index * 2),
+                    time(index * 2 + 1)
+                )
+            })
+            .collect();
+        std::fs::write(&srt, text).unwrap();
+
+        let still = dir.path().join("still.tif");
+        let mut plan = plan_with_picture(still);
+        plan.picture_kind = PictureKind::Still;
+        plan.still_frames = CAPTIONS as u64 * 2 * u64::from(plan.fps);
+        plan.ccap = Some(srt);
+        let error = check_timed_text(&plan).unwrap_err();
+        assert!(
+            error.contains("many.srt in reel 1") && error.contains("--reel-length"),
+            "{error}"
+        );
+
+        plan.reel_length_minutes = 20;
+        assert_eq!(check_timed_text(&plan), Ok(()));
+
+        let xml = dir.path().join("supplied.xml");
+        let header =
+            "<dcst:SubtitleReel xmlns:dcst=\"http://www.smpte-ra.org/schemas/428-7/2014/DCST\">";
+        std::fs::write(
+            &xml,
+            format!(
+                "{header}{}</dcst:SubtitleReel>",
+                " ".repeat(MOST_CAPTION_XML_BYTES)
+            ),
+        )
+        .unwrap();
+        let options = crate::subtitle::SubtitleOptions::default().for_closed_caption();
+        let error = check_caption_size(&plan, &xml, &options).unwrap_err();
+        assert!(error.contains("supplied.xml"), "{error}");
     }
 
     #[test]

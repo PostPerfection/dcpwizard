@@ -854,17 +854,29 @@ pub(crate) fn copy_packing_list_hashes(reels: &mut [CplReel], entries: &[crate::
     }
 }
 
-/// Give a composition the Bv2.1 marker pair: FFOC at frame 1 of the first reel,
-/// LFOC one before the end of the last reel. Each offset is relative to the reel
-/// that carries it, which is how validators read them.
+pub fn composition_frames(reels: &[CplReel]) -> u64 {
+    reels.iter().map(|reel| reel.picture_duration).sum()
+}
+
 pub fn apply_default_markers(reels: &mut [CplReel]) {
-    use crate::markers::{Marker, MarkerEntry};
-    if let Some(first) = reels.first_mut() {
-        first.markers.push(MarkerEntry::new(Marker::Ffoc, 1));
-    }
-    if let Some(last) = reels.last_mut() {
-        let end = last.picture_duration.saturating_sub(1);
-        last.markers.push(MarkerEntry::new(Marker::Lfoc, end));
+    let markers = crate::markers::default_markers(composition_frames(reels));
+    place_markers(reels, &markers);
+}
+
+pub fn place_markers(reels: &mut [CplReel], markers: &[crate::markers::MarkerEntry]) {
+    let mut reel_start = 0;
+    for reel in reels {
+        let reel_end = reel_start + reel.picture_duration;
+        reel.markers.extend(
+            markers
+                .iter()
+                .filter(|entry| (reel_start..reel_end).contains(&entry.frame))
+                .map(|entry| {
+                    // ST 429-7 counts a marker offset from the start of its reel
+                    crate::markers::MarkerEntry::new(entry.marker, entry.frame - reel_start)
+                }),
+        );
+        reel_start = reel_end;
     }
 }
 

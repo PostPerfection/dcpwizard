@@ -166,6 +166,18 @@ pub fn plan_reel_ranges_explicit(
     Ok(ranges)
 }
 
+pub fn job_reel_ranges(
+    total_frames: u64,
+    fps: u32,
+    split_frames: &[u64],
+    reel_length_minutes: u32,
+) -> Result<Vec<ReelRange>, String> {
+    if split_frames.is_empty() {
+        return Ok(plan_reel_ranges(total_frames, fps, reel_length_minutes));
+    }
+    plan_reel_ranges_explicit(total_frames, fps, split_frames)
+}
+
 /// PCM WAV layout needed to slice the essence sample-accurately.
 pub(crate) struct WavInfo {
     pub(crate) sample_rate: u32,
@@ -332,16 +344,17 @@ pub fn create_multi_reel_dcp(config: &DcpConfig, fps: u32) -> i32 {
         return -1;
     }
     let total_frames = frames.len() as u64;
-    let ranges = if !config.reel_split_frames.is_empty() {
-        match plan_reel_ranges_explicit(total_frames, fps, &config.reel_split_frames) {
-            Ok(r) => r,
-            Err(e) => {
-                tracing::error!("{e}");
-                return -1;
-            }
+    let ranges = match job_reel_ranges(
+        total_frames,
+        fps,
+        &config.reel_split_frames,
+        config.reel_length_minutes,
+    ) {
+        Ok(ranges) => ranges,
+        Err(e) => {
+            tracing::error!("{e}");
+            return -1;
         }
-    } else {
-        plan_reel_ranges(total_frames, fps, config.reel_length_minutes)
     };
     tracing::info!(
         "Splitting {total_frames} frames into {} reel(s) at {fps} fps",
@@ -773,9 +786,17 @@ pub fn create_multi_reel_dcp(config: &DcpConfig, fps: u32) -> i32 {
     key_infos.append(&mut joined.keys);
     let mut cpl_reels = joined.reels;
 
-    // explicit --marker specs are refused for a split composition, so the reels
-    // carry the default pair
-    crate::cpl::apply_default_markers(&mut cpl_reels);
+    match crate::markers::markers_for_composition(
+        &config.markers,
+        fps,
+        crate::cpl::composition_frames(&cpl_reels),
+    ) {
+        Ok(markers) => crate::cpl::place_markers(&mut cpl_reels, &markers),
+        Err(e) => {
+            tracing::error!("{e}");
+            return -1;
+        }
+    }
 
     // the shared embedded font is now inside each reel's MXF
     if let Some(plan) = &subtitle_plan

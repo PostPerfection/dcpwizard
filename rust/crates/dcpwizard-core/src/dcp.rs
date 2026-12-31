@@ -132,8 +132,8 @@ pub struct DcpConfig {
     #[serde(default)]
     pub signer: Option<crate::package_signature::PackageSigner>,
     /// Composition markers as `LABEL=timecode` specs (e.g. `FFEC=00:58:12:03`),
-    /// written into the CPL as the first reel's MainMarkers asset. Empty gives
-    /// the default FFOC/LFOC pair.
+    /// timed from the start of the DCP and written into the reel they fall in.
+    /// FFOC and LFOC are added where they are not given.
     #[serde(default)]
     pub markers: Vec<String>,
     /// Library items joined onto the build as reels before the feature's, in
@@ -654,7 +654,6 @@ pub fn create_dcp_with_progress(
             splitting: true,
             stereo_3d: stereoscopic,
             hdr_dci: config.hdr_dci,
-            markers: !config.markers.is_empty(),
         })?;
         let mut reel_config = config.clone();
         if let Some(path) = prepared_audio.as_ref() {

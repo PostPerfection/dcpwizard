@@ -344,7 +344,8 @@ fn markers_survive_decrypt_and_transcode() {
     let source_markers = cpl_markers(&enc_dcp);
     assert_eq!(
         source_markers,
-        vec![("FFEC".to_string(), 4), ("LFEC".to_string(), 20)],
+        [("FFOC", 1), ("FFEC", 4), ("LFEC", 20), ("LFOC", 23)]
+            .map(|(label, frame)| (label.to_string(), frame)),
         "the source package carries the authored markers"
     );
 

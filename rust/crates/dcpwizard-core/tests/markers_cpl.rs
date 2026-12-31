@@ -10,11 +10,11 @@ const WIDTH: u32 = 2048;
 const HEIGHT: u32 = 1080;
 const FRAMES: usize = 8;
 
-fn make_frames(dir: &Path) -> PathBuf {
+fn make_frames(dir: &Path, frames: usize) -> PathBuf {
     std::fs::create_dir_all(dir).unwrap();
     let seed = dir.join("seed.j2c");
     dcpwizard_core::pad::generate_black_frame(WIDTH, HEIGHT, FPS, &seed).expect("encode frame");
-    for i in 0..FRAMES {
+    for i in 0..frames {
         std::fs::copy(&seed, dir.join(format!("frame_{i:05}.j2c"))).unwrap();
     }
     std::fs::remove_file(&seed).unwrap();
@@ -30,7 +30,7 @@ fn base_config(root: &Path, out: &Path) -> DcpConfig {
         frame_rate_num: FPS,
         frame_rate_den: 1,
         output_dir: out.to_path_buf(),
-        j2k_dir: Some(make_frames(&root.join("frames"))),
+        j2k_dir: Some(make_frames(&root.join("frames"), FRAMES)),
         ..Default::default()
     }
 }
@@ -121,7 +121,7 @@ fn a_created_dcp_carries_a_main_markers_asset_dcpdoctor_accepts() {
 }
 
 #[test]
-fn given_markers_replace_the_default_pair_in_the_cpl() {
+fn given_markers_join_the_default_pair_in_the_cpl() {
     let dir = tempfile::tempdir().unwrap();
     let out = dir.path().join("dcp");
     let config = DcpConfig {
@@ -135,9 +135,47 @@ fn given_markers_replace_the_default_pair_in_the_cpl() {
     assert!(cpl.contains("<Offset>2</Offset>"), "{cpl}");
     assert!(cpl.contains("<Label>LFEC</Label>"), "{cpl}");
     assert!(cpl.contains("<Offset>5</Offset>"), "{cpl}");
-    assert!(
-        !cpl.contains("<Label>FFOC</Label>"),
-        "given markers replace the default pair: {cpl}"
+    assert!(cpl.contains("<Label>FFOC</Label>"), "{cpl}");
+    assert!(cpl.contains("<Label>LFOC</Label>"), "{cpl}");
+}
+
+const SPLIT_FRAMES: usize = 72;
+const SPLIT_AT: [u64; 2] = [24, 48];
+
+fn placed_markers(cpl: &str) -> Vec<Vec<(&'static str, u64)>> {
+    dcpwizard_core::markers::markers_from_cpl(cpl)
+        .iter()
+        .map(|reel| {
+            reel.iter()
+                .map(|entry| (entry.marker.label(), entry.frame))
+                .collect()
+        })
+        .collect()
+}
+
+#[test]
+fn a_split_film_gets_each_marker_in_the_reel_it_falls_in() {
+    let dir = tempfile::tempdir().unwrap();
+    let out = dir.path().join("dcp");
+    let config = DcpConfig {
+        j2k_dir: Some(make_frames(&dir.path().join("split"), SPLIT_FRAMES)),
+        reel_split_frames: SPLIT_AT.to_vec(),
+        markers: vec![
+            "FFTC=5".into(),
+            "LFTC=23".into(),
+            "FFEC=00:00:01:00".into(),
+            "FFMC=00:00:02:10".into(),
+        ],
+        ..base_config(dir.path(), &out)
+    };
+    assert_eq!(create_dcp(&config), 0);
+    assert_eq!(
+        placed_markers(&read_cpl(&out)),
+        [
+            vec![("FFOC", 1), ("FFTC", 5), ("LFTC", 23)],
+            vec![("FFEC", 0)],
+            vec![("FFMC", 10), ("LFOC", 23)],
+        ]
     );
 }
 
@@ -179,9 +217,6 @@ fn every_version_cpl_carries_the_given_markers() {
         let markers = first_main_markers(cpl);
         assert!(markers.contains("<Label>FFEC</Label>"), "{markers}");
         assert!(markers.contains("<Offset>3</Offset>"), "{markers}");
-        assert!(
-            !markers.contains("<Label>FFOC</Label>"),
-            "given markers replace the default pair: {markers}"
-        );
+        assert!(markers.contains("<Label>FFOC</Label>"), "{markers}");
     }
 }

@@ -46,7 +46,7 @@ Free and open-source alternative to easyDCP Creator+.
 - **ISDCF content titles** via `create --isdcf-name`: the title is rebuilt to the ISDCF naming convention from what the package actually carries (content type, container aspect, audio and text languages, channel ladder, territory and rating, resolution, studio, date, facility, standard). `--audio-lang`, `--rating AGENCY=LABEL` (repeatable), `--content-version` (repeatable), `--studio`, `--territory-type`, `--isdcf-date`, `--temp-version`, `--pre-release`, `--red-band`, `--two-d-version-of-three-d` and `--version-file` feed it, and the metadata among them lands in the CPL with or without the naming flag. `--subtitles-burnt-in` says the source picture already carries subtitles in `--subtitle-language`, which the name spells in lower case, as it does for a `--burn-subtitle` burn. `--additional-subtitle-languages "nl de"` names the further languages a bilingual subtitle file carries, which the name spells after the subtitle language, `FR-NL-DE`, and the CPL lists in MainSubtitleLanguageList
 - **Ratings and content version in the CPL**: `--rating` fills the `RatingList` and the first `--content-version` is the `ContentVersion` LabelText
 - **Bv2.1 CompositionMetadataAsset** (ST 429-16) in the first reel of SMPTE CPLs, with `MainSoundConfiguration` derived from the packaged channel count
-- **CPL markers** (ST 429-7 `MainMarkers`) in every created composition: FFOC/LFOC by default, or place any of the ten defined markers with `create --marker LABEL=timecode` (repeatable, frame number or HH:MM:SS:FF; single-reel only). The GUI build panel has a Markers group with the same rules
+- **CPL markers** (ST 429-7 `MainMarkers`) in every created composition: FFOC/LFOC by default, or place any of the ten defined markers with `create --marker LABEL=timecode` (repeatable, frame number or HH:MM:SS:FF from the start of the DCP). With reel splitting each marker is written into the reel it falls in, and a frame on a reel boundary is the first of the later reel. FFOC and LFOC are added where they are not given. The GUI build panel has a Markers group with the same rules
 - **Re-ingest packaging** via `ingest-package <dir>`: rebuild ASSETMAP and PKL to cover every asset file present (for exported OV/VF folders whose ASSETMAP/PKL omit hardlinked assets), no re-wrap
 - **SHA-1 hashing** for integrity verification
 
@@ -605,7 +605,9 @@ dcpwizard create --title "My Film" --video ./j2k --audio ./audio.wav \
 # and VF (--add-ccap/--replace-ccap REEL=PATH). Written as ST 429-12
 # <tt:ClosedCaption>, the element that namespace declares. A caption line can have
 # 32 characters and a caption 3 lines, and a file past either is refused before the
-# encode. --subtitle-wrap 32 wraps the lines of --ccap too.
+# encode. --subtitle-wrap 32 wraps the lines of --ccap too. The caption XML of a reel
+# can have 262144 bytes, and captions over it are refused before the encode: split the
+# film with --reel-length.
 dcpwizard create --title "My Film" --video movie.mov \
     --output ./dcp --ccap captions.srt --ccap-language en
 

@@ -1159,8 +1159,9 @@ enum Commands {
         input_range: Option<String>,
         /// Place a CPL marker: LABEL=timecode (repeatable). LABEL is one of FFOC,
         /// LFOC, FFTC, LFTC, FFOI, LFOI, FFEC, LFEC, FFMC, LFMC; the timecode is
-        /// a frame number or HH:MM:SS:FF. Given markers replace the default
-        /// FFOC/LFOC pair. Not supported with reel splitting.
+        /// a frame number or HH:MM:SS:FF. Times count from the start
+        /// of the DCP, and a split film gets each marker in the reel it falls
+        /// in. FFOC and LFOC are added where they are not given.
         #[arg(long = "marker", value_name = "LABEL=TIMECODE")]
         markers: Vec<String>,
         // boxed so the Create variant stays small (clippy large_enum_variant).
@@ -2247,8 +2248,8 @@ enum Commands {
         frames: u64,
         /// Place a marker: LABEL=timecode (repeatable). LABEL is one of FFOC,
         /// LFOC, FFTC, LFTC, FFOI, LFOI, FFEC, LFEC, FFMC, LFMC; timecode is a
-        /// frame number or HH:MM:SS:FF. Given markers replace the FFOC/LFOC
-        /// default set.
+        /// frame number or HH:MM:SS:FF. FFOC and LFOC are added where they
+        /// are not given.
         #[arg(long = "marker")]
         markers: Vec<String>,
         /// Frame rate for HH:MM:SS:FF timecodes (default 24)
@@ -4950,9 +4951,18 @@ fn run() {
                     loudness_target: loudness_target.clone(),
                     subtitle: subtitle.as_deref().map(PathBuf::from),
                     additional_subtitle_languages: additional_subtitle_languages.clone(),
-                    subtitle_font: subtitle_font.as_deref().map(PathBuf::from),
-                    subtitle_wrap,
-                    subtitle_valign: subtitle_valign.clone(),
+                    subtitle_options: dcpwizard_core::subtitle::SubtitleOptions {
+                        halign: subtitle_halign,
+                        valign: subtitle_valign,
+                        vposition: subtitle_vposition,
+                        zposition: subtitle_zposition,
+                        rtl: subtitle_rtl,
+                        wrap_cols: subtitle_wrap,
+                        font_path: subtitle_font.map(PathBuf::from),
+                        no_subset: subtitle_no_subset,
+                        appearance: parsed.subtitle_appearance.clone(),
+                        closed_caption: false,
+                    },
                     ccap: ccap.as_deref().map(PathBuf::from),
                     version_ccaps: parsed
                         .versions_specs
@@ -5078,7 +5088,6 @@ fn run() {
                     hdr_dcdm_colour,
                     watermark,
                     burn_style,
-                    subtitle_appearance,
                     still_frames,
                     source_colour,
                     ..
@@ -5105,21 +5114,10 @@ fn run() {
                 Ok(layout) => layout,
                 Err(e) => exit_failed(e),
             };
+            let subtitle_opts = plan.subtitle_options.clone();
             // the audio level hint measures the whole WAV, minutes on a feature,
             // so the hints run beside the encode and print before packaging
             let hints_pass = std::thread::spawn(move || dcpwizard_core::hints::gather_hints(&plan));
-
-            let subtitle_opts = dcpwizard_core::subtitle::SubtitleOptions {
-                halign: subtitle_halign,
-                valign: subtitle_valign,
-                vposition: subtitle_vposition,
-                zposition: subtitle_zposition,
-                rtl: subtitle_rtl,
-                wrap_cols: subtitle_wrap,
-                font_path: subtitle_font.map(PathBuf::from),
-                no_subset: subtitle_no_subset,
-                appearance: subtitle_appearance,
-            };
 
             // the edit rate is settled inside each branch, and the cue timings
             // are read against it, so the burn is built there

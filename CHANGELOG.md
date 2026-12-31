@@ -6,6 +6,10 @@
 - **`export` decodes on the GPU**: with GPU encoding on, an export decodes its frames in one batch on the device, and `--gpu` logs how many ran there. An export that starts while an encode has the GPU decodes on the CPU.
 
 ### Changed
+- **`--marker` works with reel splitting**: times count from the start of the DCP, and each marker is written into the reel it falls in. A frame on a reel boundary is the first frame of the later reel.
+- **FFOC and LFOC are added beside given markers**: any `--marker` left both out, which `verify` warns about. A given FFOC or LFOC replaces the default one.
+- **Closed caption XML is about a third smaller**: it has no fade times, no indentation and no default `Halign`.
+- **Captions over 262,144 bytes of XML in a reel are refused before the encode**: they failed the check after the whole build.
 - **excalibur is the JPEG 2000 codec**: the CLI and the GUI encode and decode with excalibur in place of grok, on the CPU and with the GPU plugin. The plugin file is `libgpup.so`.
 - **HI, VI, Lc, Rc, BsL and BsR are on the ISDCF channels**: HI and VI are DCP channels 7 and 8, Lc and Rc 9 and 10, BsL and BsR 11 and 12. They were 15 and 16, 7 and 8, 9 and 10. An `--audio-map` with lane names needs no change, one with the old numbers does. Rebuild a package made with any of these lanes.
 - **`--hi-channel` and `--vi-channel` are refused beside `--audio-map` or a directory of channel WAVs**: use the HI and VI lanes there.

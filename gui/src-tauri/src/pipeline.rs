@@ -1680,6 +1680,21 @@ fn job_signer(job: &JobConfig) -> Option<dcpwizard_core::package_signature::Pack
     })
 }
 
+fn job_subtitle_options(job: &JobConfig) -> dcpwizard_core::subtitle::SubtitleOptions {
+    dcpwizard_core::subtitle::SubtitleOptions {
+        halign: job.subtitle_halign.clone(),
+        valign: job.subtitle_valign.clone(),
+        vposition: job.subtitle_vposition,
+        zposition: job.subtitle_zposition,
+        rtl: job.subtitle_rtl,
+        wrap_cols: job.subtitle_wrap,
+        font_path: job.subtitle_font.as_ref().map(PathBuf::from),
+        no_subset: job.subtitle_no_subset,
+        appearance: job.subtitle_appearance.clone(),
+        closed_caption: false,
+    }
+}
+
 /// One description of the job for the checks and the hints, from the same
 /// values the build itself runs on.
 fn job_plan(job: &JobConfig) -> dcpwizard_core::preflight::CreatePlan {
@@ -1724,9 +1739,7 @@ fn job_plan(job: &JobConfig) -> dcpwizard_core::preflight::CreatePlan {
         loudness_target: job.loudness_target.clone(),
         subtitle: job.subtitle.as_ref().map(PathBuf::from),
         additional_subtitle_languages: job.additional_subtitle_languages.clone(),
-        subtitle_font: job.subtitle_font.as_ref().map(PathBuf::from),
-        subtitle_wrap: job.subtitle_wrap,
-        subtitle_valign: job.subtitle_valign.clone(),
+        subtitle_options: job_subtitle_options(job),
         ccap: job.ccap.as_ref().map(PathBuf::from),
         version_ccaps: job
             .versions
@@ -3506,17 +3519,7 @@ fn build_dcp_config(
         subtitle_path: job.subtitle.as_ref().map(PathBuf::from),
         subtitle_language: job.subtitle_language.clone(),
         additional_subtitle_languages: job.additional_subtitle_languages.clone(),
-        subtitle_opts: dcpwizard_core::subtitle::SubtitleOptions {
-            halign: job.subtitle_halign.clone(),
-            valign: job.subtitle_valign.clone(),
-            vposition: job.subtitle_vposition,
-            zposition: job.subtitle_zposition,
-            rtl: job.subtitle_rtl,
-            wrap_cols: job.subtitle_wrap,
-            font_path: job.subtitle_font.as_ref().map(PathBuf::from),
-            no_subset: job.subtitle_no_subset,
-            appearance: job.subtitle_appearance.clone(),
-        },
+        subtitle_opts: job_subtitle_options(job),
         ccap_path: job.ccap.as_ref().map(PathBuf::from),
         ccap_language: job.ccap_language.clone(),
         pad_head: job.pad_head.clone(),
@@ -4620,10 +4623,10 @@ mod tests {
     fn the_plan_the_hints_read_carries_the_subtitle_font_and_alignment() {
         let plan = job_plan(&placed_subtitle_job());
         assert_eq!(
-            plan.subtitle_font,
+            plan.subtitle_options.font_path,
             Some(PathBuf::from("/fonts/Subtitles.ttf"))
         );
-        assert_eq!(plan.subtitle_valign.as_deref(), Some("top"));
+        assert_eq!(plan.subtitle_options.valign.as_deref(), Some("top"));
     }
 
     #[test]

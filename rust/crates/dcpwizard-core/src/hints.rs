@@ -446,7 +446,7 @@ fn probe_hint_facts(plan: &CreatePlan) -> HintFacts {
         // a burnt-in subtitle is drawn here rather than by the server
         top_aligned_subtitles: read_cue_files(
             [plan.subtitle.as_deref(), None],
-            top_aligned_cue_filter(plan.subtitle_valign.as_deref()),
+            top_aligned_cue_filter(plan.subtitle_options.valign.as_deref()),
             plan.fps,
         ),
         reel_frames: planned_reel_frames(plan),
@@ -454,7 +454,7 @@ fn probe_hint_facts(plan: &CreatePlan) -> HintFacts {
             .output
             .file_name()
             .map(|name| name.to_string_lossy().into_owned()),
-        packaged_subtitle_font: plan.subtitle_font.clone(),
+        packaged_subtitle_font: plan.subtitle_options.font_path.clone(),
         // an HDR option decides the conversion from the grade, not from these tags
         colour_tags: source
             .filter(|_| {
@@ -1170,7 +1170,10 @@ Dialogue: 0,0:00:08.00,0:00:10.00,Top,,0,0,0,,top
         std::fs::write(&subtitle, BOTTOM_THEN_TOP_ASS).unwrap();
         let plan = CreatePlan {
             subtitle: Some(subtitle),
-            subtitle_valign: valign_override.map(str::to_string),
+            subtitle_options: crate::subtitle::SubtitleOptions {
+                valign: valign_override.map(str::to_string),
+                ..Default::default()
+            },
             ..Default::default()
         };
         texts(&probe_hint_facts(&plan))
@@ -1205,7 +1208,10 @@ Dialogue: 0,0:00:08.00,0:00:10.00,Top,,0,0,0,,top
     fn the_packaged_subtitle_font_is_carried_into_the_facts() {
         let font = PathBuf::from("/fonts/Subtitles.otf");
         let plan = CreatePlan {
-            subtitle_font: Some(font.clone()),
+            subtitle_options: crate::subtitle::SubtitleOptions {
+                font_path: Some(font.clone()),
+                ..Default::default()
+            },
             ..Default::default()
         };
         assert_eq!(probe_hint_facts(&plan).packaged_subtitle_font, Some(font));

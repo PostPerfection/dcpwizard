@@ -85,6 +85,8 @@ pub struct SubtitleOptions {
     pub no_subset: bool,
     /// How the packaged track looks: the `Font` attributes and the fades.
     pub appearance: TimedTextAppearance,
+    #[serde(default)]
+    pub closed_caption: bool,
 }
 
 impl SubtitleOptions {
@@ -94,6 +96,7 @@ impl SubtitleOptions {
     /// the font and the placement.
     pub fn for_closed_caption(&self) -> Self {
         SubtitleOptions {
+            closed_caption: true,
             appearance: TimedTextAppearance::default(),
             ..self.clone()
         }
@@ -585,14 +588,7 @@ pub fn plan_reel_subtitles(
     }
     let parsed = load_styled_cues(input, f64::from(fps))?;
     warn_dropped_override_tags(&parsed.warnings);
-    let mut cues = apply_source_trim(&parsed.cues, trim, fps);
-    if let Some(cols) = opts.wrap_cols.filter(|c| *c > 0) {
-        cues = cues
-            .iter()
-            .map(|c| subtitle_formats::wrap::wrap_styled(c, cols))
-            .collect();
-    }
-    apply_rtl(&mut cues, opts.rtl);
+    let cues = trim_wrap_and_reorder(&parsed.cues, trim, fps, opts);
     let font = match font_to_embed(opts.font_path.as_deref(), &cues)? {
         Some(font_path) => {
             let stage = stage_dir.join(format!(
@@ -610,6 +606,35 @@ pub fn plan_reel_subtitles(
         None => None,
     };
     Ok(ReelSubtitlePlan { cues, font })
+}
+
+pub(crate) fn trim_wrap_and_reorder(
+    cues: &[StyledCue],
+    trim: SourceTrim,
+    fps: u32,
+    opts: &SubtitleOptions,
+) -> Vec<StyledCue> {
+    let mut cues = apply_source_trim(cues, trim, fps);
+    if let Some(cols) = opts.wrap_cols.filter(|c| *c > 0) {
+        cues = cues
+            .iter()
+            .map(|c| subtitle_formats::wrap::wrap_styled(c, cols))
+            .collect();
+    }
+    apply_rtl(&mut cues, opts.rtl);
+    cues
+}
+
+pub(crate) fn reel_dcst_bytes(
+    cues: &[StyledCue],
+    reel: crate::reel::ReelRange,
+    fps: u32,
+    opts: &SubtitleOptions,
+) -> usize {
+    let reel_cues = rebase_styled_for_reel(cues, reel.start, reel.end, fps);
+    let unnamed_font = cues_have_text(&reel_cues).then(|| (PathBuf::new(), [0; 16]));
+    let (xml, _) = render_reel_dcst(&reel_cues, "en", fps, opts, unnamed_font.as_ref());
+    xml.len()
 }
 
 /// Styled cues starting in `[start_frame, end_frame)`, rebased to reel-local time
@@ -1131,7 +1156,12 @@ fn render_dcst_styled(
     head_frames: u64,
 ) -> String {
     let sub_id = uuid::Uuid::new_v4();
-    let (fade_up, fade_down) = opts.appearance.fades(fps);
+    let fades = if opts.closed_caption {
+        String::new()
+    } else {
+        let (fade_up, fade_down) = opts.appearance.fades(fps);
+        format!(" FadeUpTime=\"{fade_up}\" FadeDownTime=\"{fade_down}\"")
+    };
     let z_attr = opts
         .zposition
         .map(|z| format!(" Zposition=\"{z}\""))
@@ -1179,10 +1209,16 @@ fn render_dcst_styled(
         let tin = frames_to_dcst(cue.start_ms * fps64 / 1000 + head_frames, fps);
         let tout = frames_to_dcst(cue.end_ms * fps64 / 1000 + head_frames, fps);
         xml.push_str(&format!(
-            "      <dcst:Subtitle SpotNumber=\"{}\" TimeIn=\"{tin}\" TimeOut=\"{tout}\" FadeUpTime=\"{fade_up}\" FadeDownTime=\"{fade_down}\">\n",
+            "      <dcst:Subtitle SpotNumber=\"{}\" TimeIn=\"{tin}\" TimeOut=\"{tout}\"{fades}>\n",
             i + 1,
         ));
         let (halign, valign, base) = placement(cue, opts);
+        // ST 428-7 centres text that has no Halign
+        let halign_attr = if opts.closed_caption && halign == "center" {
+            String::new()
+        } else {
+            format!(" Halign=\"{halign}\"")
+        };
         if let Some(img) = cue.image.as_ref() {
             let id = resources
                 .iter()
@@ -1190,7 +1226,7 @@ fn render_dcst_styled(
                 .map(|(_, id)| uuid::Uuid::from_bytes(*id).hyphenated().to_string())
                 .unwrap_or_default();
             xml.push_str(&format!(
-                "        <dcst:Image Vposition=\"{base:.1}\" Valign=\"{valign}\" Halign=\"{halign}\"{z_attr}>urn:uuid:{id}</dcst:Image>\n"
+                "        <dcst:Image Vposition=\"{base:.1}\" Valign=\"{valign}\"{halign_attr}{z_attr}>urn:uuid:{id}</dcst:Image>\n"
             ));
         } else {
             let lines: Vec<Vec<StyledRun>> = cue_lines(cue)
@@ -1200,7 +1236,7 @@ fn render_dcst_styled(
             let vpositions = stacked_vpositions(valign, base, &lines, spacing);
             for (line, vpos) in lines.iter().zip(vpositions) {
                 xml.push_str(&format!(
-                    "        <dcst:Text Vposition=\"{vpos:.1}\" Valign=\"{valign}\" Halign=\"{halign}\"{z_attr}>{}</dcst:Text>\n",
+                    "        <dcst:Text Vposition=\"{vpos:.1}\" Valign=\"{valign}\"{halign_attr}{z_attr}>{}</dcst:Text>\n",
                     render_line(line, track_font_size)
                 ));
             }
@@ -1211,6 +1247,9 @@ fn render_dcst_styled(
     xml.push_str("    </dcst:Font>\n");
     xml.push_str("  </dcst:SubtitleList>\n");
     xml.push_str("</dcst:SubtitleReel>\n");
+    if opts.closed_caption {
+        return xml.lines().map(str::trim_start).collect();
+    }
     xml
 }
 
@@ -1488,6 +1527,36 @@ mod tests {
             xml.contains("FadeUpTime=\"00:00:00:02\" FadeDownTime=\"00:00:00:02\""),
             "{xml}"
         );
+    }
+
+    #[test]
+    fn a_closed_caption_has_no_fades_indentation_or_default_halign() {
+        let styled = [StyledCue::text(
+            1000,
+            4000,
+            vec![StyledRun::plain("first line\n  indented")],
+        )];
+        let options = SubtitleOptions::default().for_closed_caption();
+        let xml = render_dcst_styled(&styled, "en", 24, &options, None, &[], 0);
+        assert!(!xml.contains("Fade") && !xml.contains("Halign"), "{xml}");
+        assert!(!xml.contains('\n') && !xml.contains("> <"), "{xml}");
+        let texts: Vec<String> = roxmltree::Document::parse(&xml)
+            .unwrap()
+            .descendants()
+            .filter(|node| node.has_tag_name("Text"))
+            .map(|node| {
+                assert_eq!(node.attribute("Valign"), Some("bottom"));
+                node.text().unwrap().to_string()
+            })
+            .collect();
+        assert_eq!(texts, ["first line", "  indented"]);
+
+        let left = SubtitleOptions {
+            halign: Some("left".into()),
+            ..options
+        };
+        let xml = render_dcst_styled(&styled, "en", 24, &left, None, &[], 0);
+        assert!(xml.contains("Halign=\"left\""), "{xml}");
     }
 
     #[test]

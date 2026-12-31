@@ -215,11 +215,11 @@
         <li>3D: a right-eye video for a 3D DCP.</li>
         <li>HDR: a DCI HDR package from an HDR source.</li>
         <li>Reels: reel length and split points.</li>
-        <li>Markers: CPL markers. With none, FFOC and LFOC go on the first and last frame.</li>
+        <li>Markers: CPL markers, timed from the start of the DCP. With reel splitting each one goes into the reel it falls in. FFOC and LFOC go on the first and last frame unless you set them.</li>
         <li>Ident Library: idents, rating cards and anti-piracy clips to play before or after the film.</li>
         <li>Versions: a list that builds one CPL per entry.</li>
         <li>Padding: black and silence before and after the film.</li>
-        <li>Subtitles &amp; Captions: subtitle and closed caption files and how they look. A closed caption line can have 32 characters at most and a caption 3 lines, and a build with more is refused. Set Subtitle line wrap to 32 to break long lines, or edit the file.</li>
+        <li>Subtitles &amp; Captions: subtitle and closed caption files and how they look. A closed caption line can have 32 characters at most and a caption 3 lines, and a build with more is refused. Set Subtitle line wrap to 32 to break long lines, or edit the file. The captions of one reel can have 256 KB of XML, so a long film with many captions needs reel splitting.</li>
         <li>Sign Language: a signer video, carried on sound channel 15.</li>
     </ul>
 

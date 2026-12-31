@@ -208,18 +208,12 @@ pub fn create_versioned_dcp(config: &DcpConfig, versions: &[VersionSpec]) -> i32
         }
         None => None,
     };
-    let given_markers = if config.markers.is_empty() {
-        None
-    } else if ranges.len() > 1 {
-        tracing::error!("{}", crate::preflight::MARKERS_REFUSED_ON_SPLIT);
-        return -1;
-    } else {
-        match crate::markers::markers_for_composition(&config.markers, fps, total_frames) {
-            Ok(markers) => Some(markers),
-            Err(e) => {
-                tracing::error!("{e}");
-                return -1;
-            }
+    let markers = match crate::markers::markers_for_composition(&config.markers, fps, total_frames)
+    {
+        Ok(markers) => markers,
+        Err(e) => {
+            tracing::error!("{e}");
+            return -1;
         }
     };
     tracing::info!(
@@ -626,10 +620,7 @@ pub fn create_versioned_dcp(config: &DcpConfig, versions: &[VersionSpec]) -> i32
                 ..Default::default()
             });
         }
-        match given_markers.as_ref() {
-            Some(markers) => cpl_reels[0].markers = markers.clone(),
-            None => crate::cpl::apply_default_markers(&mut cpl_reels),
-        }
+        crate::cpl::place_markers(&mut cpl_reels, &markers);
         crate::cpl::copy_packing_list_hashes(&mut cpl_reels, &pkl_entries);
 
         // sound layout for this version's CompositionMetadataAsset

@@ -141,20 +141,22 @@ pub fn default_markers(total_frames: u64) -> Vec<MarkerEntry> {
     ]
 }
 
-/// The markers a composition of `total_frames` carries: the parsed
-/// `LABEL=timecode` specs, or the default FFOC/LFOC pair when none were given.
 pub fn markers_for_composition(
     specs: &[String],
     fps: u32,
     total_frames: u64,
 ) -> Result<Vec<MarkerEntry>, String> {
-    if specs.is_empty() {
-        return Ok(default_markers(total_frames));
-    }
-    specs
+    let mut markers = specs
         .iter()
         .map(|spec| parse_marker_arg(spec, fps, total_frames))
-        .collect()
+        .collect::<Result<Vec<_>, _>>()?;
+    for default in default_markers(total_frames) {
+        if markers.iter().all(|given| given.marker != default.marker) {
+            markers.push(default);
+        }
+    }
+    markers.sort_by_key(|entry| entry.frame);
+    Ok(markers)
 }
 
 /// Generate the XML MarkerList block for a set of markers, every line prefixed
@@ -264,14 +266,24 @@ mod tests {
     }
 
     #[test]
-    fn given_markers_replace_the_default_pair() {
-        let specs = vec!["FFEC=00:00:10:00".to_string()];
-        let entries = markers_for_composition(&specs, 24, 1000).unwrap();
-        assert_eq!(entries.len(), 1);
-        assert_eq!(entries[0].marker, Marker::Ffec);
-        assert_eq!(entries[0].frame, 240);
-        // no specs falls back to FFOC/LFOC
-        assert_eq!(markers_for_composition(&[], 24, 1000).unwrap().len(), 2);
+    fn given_markers_join_the_default_pair_and_replace_their_own_label() {
+        let placed = |specs: &[&str]| -> Vec<(&str, u64)> {
+            let specs: Vec<String> = specs.iter().map(|spec| spec.to_string()).collect();
+            markers_for_composition(&specs, 24, 1000)
+                .unwrap()
+                .iter()
+                .map(|entry| (entry.marker.label(), entry.frame))
+                .collect()
+        };
+        assert_eq!(placed(&[]), [("FFOC", 1), ("LFOC", 999)]);
+        assert_eq!(
+            placed(&["FFEC=00:00:10:00"]),
+            [("FFOC", 1), ("FFEC", 240), ("LFOC", 999)]
+        );
+        assert_eq!(
+            placed(&["LFOC=900", "FFOC=48"]),
+            [("FFOC", 48), ("LFOC", 900)]
+        );
         // a bad spec is an error, not a silent default
         assert!(markers_for_composition(&["nope".to_string()], 24, 1000).is_err());
     }
