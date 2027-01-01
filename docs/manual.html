@@ -110,6 +110,8 @@
         <li><a href="#sound">Sound</a></li>
         <li><a href="#picture-placement">Picture size and position</a></li>
         <li><a href="#colour">Source colour space</a></li>
+        <li><a href="#captions">Subtitles and captions</a></li>
+        <li><a href="#markers">Markers</a></li>
         <li><a href="#presets">Saved presets</a></li>
         <li><a href="#encrypt">Encrypt it</a></li>
         <li><a href="#kdm">Make a KDM</a></li>
@@ -215,11 +217,11 @@
         <li>3D: a right-eye video for a 3D DCP.</li>
         <li>HDR: a DCI HDR package from an HDR source.</li>
         <li>Reels: reel length and split points.</li>
-        <li>Markers: CPL markers, timed from the start of the DCP. With reel splitting each one goes into the reel it falls in. FFOC and LFOC go on the first and last frame unless you set them.</li>
+        <li>Markers: CPL markers, such as the start of the end credits. See <a href="#markers">Markers</a>.</li>
         <li>Ident Library: idents, rating cards and anti-piracy clips to play before or after the film.</li>
         <li>Versions: a list that builds one CPL per entry.</li>
         <li>Padding: black and silence before and after the film.</li>
-        <li>Subtitles &amp; Captions: subtitle and closed caption files and how they look. A closed caption line can have 32 characters at most and a caption 3 lines, and a build with more is refused. Set Subtitle line wrap to 32 to break long lines, or edit the file. The captions of one reel can have 256 KB of XML, so a long film with many captions needs reel splitting. A SMPTE XML file brings its fonts and images from files beside it named after their UUIDs.</li>
+        <li>Subtitles &amp; Captions: subtitle and closed caption files and how they look. See <a href="#captions">Subtitles and captions</a>.</li>
         <li>Sign Language: a signer video, carried on sound channel 15.</li>
     </ul>
 
@@ -227,6 +229,7 @@
     <p>Pick the case that matches your files.</p>
     <h3>The sound is in the video</h3>
     <p>There is nothing to do. The Sound row shows "embedded" under the clip, and the build uses the video's sound. A stereo mix stays stereo in the DCP. To make 5.1 from it, set Properties, Audio, Upmix stereo to 5.1 to Variant A or Variant B. A splits the sound by frequency. B keeps the stereo as it is, adds delayed surrounds, and makes C and LFE from L and R.</p>
+    <p>7.1 sound in a video needs no remapping. The build puts the side surrounds on channels 5 and 6 and the rear surrounds on 11 and 12.</p>
     <p>If the video has no sound, the Sound row shows "no sound" under the clip. Add the sound with + Audio as below.</p>
     <h3>One WAV with every channel</h3>
     <ol>
@@ -325,6 +328,38 @@
 <pre>dcpwizard create --title "My Film" --video movie.mov --output ./dcp \
   --source-colourspace rec1886</pre>
     <p>Without <code>--source-colourspace</code>, the space comes from the video's colour tags as in the app, and the log names the tag it used. When the space you pick contradicts the tags, in the app or with the flag, a hint before the build names the space the tags give. A BT.709 tag agrees with both gammas. The values are <code>rec709</code>, <code>rec1886</code>, <code>xyz</code>, <code>p3</code>, <code>p3d65</code>, <code>rec2020</code> and <code>logc</code>.</p>
+
+    <h2 id="captions">Subtitles and captions</h2>
+    <h3>Closed caption limits</h3>
+    <p>A build that goes over one of these is refused before the encode:</p>
+    <ul>
+        <li>A line can have 32 characters. Set Subtitle line wrap to 32 to break long lines, or edit the file.</li>
+        <li>A caption can have 3 lines.</li>
+        <li>The captions of one reel can have 256 KB of XML. Split a long film with many captions into reels.</li>
+    </ul>
+    <h3>A SMPTE XML file</h3>
+    <p>A subtitle or caption file that is already SMPTE XML goes into the DCP unchanged, so line wrap does nothing to it and the film cannot be split into reels. Use an SRT for a film in several reels.</p>
+    <p>Put the fonts and images the XML names in the same folder, each with its UUID as the file name:</p>
+    <ul>
+        <li>A font is a <code>.ttf</code> or <code>.otf</code>. If it is not there, the build takes Subtitle font, or a system font when that is blank.</li>
+        <li>An image is a <code>.png</code>. If it is not there, the build is refused.</li>
+    </ul>
+    <h3>From a terminal</h3>
+<pre>dcpwizard create --title "My Film" --video movie.mov --output ./dcp \
+  --ccap captions.srt --ccap-language en --subtitle-wrap 32 --reel-length 20</pre>
+
+    <h2 id="markers">Markers</h2>
+    <p>Markers tell the cinema where parts of the film start and end, for example to raise the lights at the end credits. Every label marks a first or a last frame: FFEC and LFEC are the end credits, FFMC and LFMC the moving credits.</p>
+    <h3>In the app</h3>
+    <ol>
+        <li>In Properties, Markers, press + Marker and pick a label.</li>
+        <li>Type the position as a frame number or HH:MM:SS:FF, or move the preview there and press Set from player.</li>
+    </ol>
+    <p>Positions count from the start of the DCP. In a film with several reels, each marker goes into the reel it falls in. The frame where a new reel starts belongs to the new reel, so for a last frame such as LFEC give the last frame itself, not the one after it.</p>
+    <p>FFOC and LFOC go on the first and last frame unless you set them. Markers cannot be used with the Ident Library.</p>
+    <h3>From a terminal</h3>
+<pre>dcpwizard create --title "My Film" --video movie.mov --output ./dcp \
+  --reel-length 20 --marker FFEC=01:31:10:00 --marker LFEC=01:36:42:11</pre>
 
     <h2 id="presets">Saved presets</h2>
     <h3>In the app</h3>
