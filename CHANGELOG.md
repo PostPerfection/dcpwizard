@@ -15,6 +15,7 @@
 - **`--hi-channel` and `--vi-channel` are refused beside `--audio-map` or a directory of channel WAVs**: use the HI and VI lanes there.
 
 ### Fixed
+- **A SMPTE subtitle or caption XML in a film split into reels is refused before the encode**: it was refused after it.
 - **A supplied SMPTE subtitle or caption XML is packaged with its fonts and images**: they were left out, so `LoadFont` named a font the DCP did not have. A file beside the XML with the UUID as its name is embedded, else the `--subtitle-font`, else a system font. An image that is not beside the XML is refused before the encode.
 - **Escaped characters count as one in the caption line check**: an apostrophe written as `&#39;` counted as five before the encode, and one written as `&apos;` was not counted by `verify`.
 - **Apostrophes and quotes are written as they are in subtitle and caption XML**: they were written as `&apos;` and `&quot;`.

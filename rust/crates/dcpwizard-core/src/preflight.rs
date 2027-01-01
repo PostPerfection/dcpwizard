@@ -227,7 +227,7 @@ enum CheckReads {
 }
 
 // cheapest and most specific first: the first refusal printed is the one to fix
-const PLAN_CHECKS: [(PlanCheck, CheckReads); 26] = [
+const PLAN_CHECKS: [(PlanCheck, CheckReads); 27] = [
     (check_picture_mxf, CheckReads::Picture),
     (check_precompressed_colourspace, CheckReads::Picture),
     (check_precompressed_picture, CheckReads::Picture),
@@ -242,6 +242,7 @@ const PLAN_CHECKS: [(PlanCheck, CheckReads); 26] = [
     (check_burn, CheckReads::Job),
     (check_stereo_hdr_dci, CheckReads::Job),
     (check_reel_splitting, CheckReads::Job),
+    (check_supplied_xml_is_not_split, CheckReads::Job),
     (check_library_items, CheckReads::Job),
     (check_markers, CheckReads::Job),
     (check_audio_map, CheckReads::Job),
@@ -568,6 +569,28 @@ fn check_reel_splitting(plan: &CreatePlan) -> Result<(), String> {
         stereo_3d: plan.right_eye.is_some(),
         hdr_dci: plan.hdr_dci,
     })
+}
+
+fn check_supplied_xml_is_not_split(plan: &CreatePlan) -> Result<(), String> {
+    use postkit::subtitle_formats::load::{SubtitleInputKind, detect_subtitle_kind};
+
+    let is_supplied_xml =
+        |path: &PathBuf| matches!(detect_subtitle_kind(path), Ok(SubtitleInputKind::DcpXml));
+    let splitting = plan.reel_length_minutes > 0 || !plan.reel_split_frames.is_empty();
+    let track_is_split = splitting
+        && [&plan.subtitle, &plan.ccap]
+            .into_iter()
+            .flatten()
+            .any(is_supplied_xml);
+    // --versions packages an XML when the film fits in one reel
+    let version_reels = planned_picture_frames(plan).map_or(1, |frames| {
+        crate::reel::plan_reel_ranges(frames, plan.fps, plan.reel_length_minutes).len()
+    });
+    let version_is_split = version_reels > 1 && plan.version_ccaps.iter().any(is_supplied_xml);
+    if track_is_split || version_is_split {
+        return Err(crate::subtitle::SUPPLIED_XML_REFUSED_ON_SPLIT.to_string());
+    }
+    Ok(())
 }
 
 fn check_library_items(plan: &CreatePlan) -> Result<(), String> {
@@ -1624,6 +1647,47 @@ mod tests {
             error.contains("not supported with reel splitting"),
             "{error}"
         );
+    }
+
+    #[test]
+    fn a_supplied_xml_in_a_split_film_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let xml = dir.path().join("captions.xml");
+        std::fs::write(
+            &xml,
+            "<dcst:SubtitleReel xmlns:dcst=\"http://www.smpte-ra.org/schemas/428-7/2010/DCST\">\
+             <dcst:SubtitleList/></dcst:SubtitleReel>",
+        )
+        .unwrap();
+        let srt = dir.path().join("captions.srt");
+        std::fs::write(&srt, "1\n00:00:00,000 --> 00:00:01,000\nfirst line\n\n").unwrap();
+
+        for (subtitle, ccap) in [(Some(xml.clone()), None), (None, Some(xml.clone()))] {
+            let mut plan = plan_with_picture(dir.path().join("j2k"));
+            plan.subtitle = subtitle;
+            plan.ccap = ccap;
+            plan.reel_length_minutes = 20;
+            let error = check_supplied_xml_is_not_split(&plan).unwrap_err();
+            assert!(error.contains("split across reels"), "{error}");
+
+            plan.reel_length_minutes = 0;
+            assert_eq!(check_supplied_xml_is_not_split(&plan), Ok(()));
+        }
+
+        const VERSION_MINUTES: u64 = 15;
+        let mut plan = plan_with_picture(dir.path().join("still.tif"));
+        plan.picture_kind = PictureKind::Still;
+        plan.still_frames = VERSION_MINUTES * 60 * u64::from(plan.fps);
+        plan.version_ccaps = vec![xml];
+        for (reel_length_minutes, fits) in [(20, true), (10, false)] {
+            plan.reel_length_minutes = reel_length_minutes;
+            assert_eq!(check_supplied_xml_is_not_split(&plan).is_ok(), fits);
+        }
+
+        let mut plan = plan_with_picture(dir.path().join("j2k"));
+        plan.ccap = Some(srt);
+        plan.reel_split_frames = vec![24];
+        assert_eq!(check_before_encode(&plan), Ok(()));
     }
 
     #[test]

@@ -35,6 +35,9 @@ const PLACEHOLDER_CUE_SECONDS: u64 = 1;
 const NO_FONT_TO_EMBED: &str =
     "no font to embed for the subtitle track: install one or pass --subtitle-font";
 
+pub(crate) const SUPPLIED_XML_REFUSED_ON_SPLIT: &str = "a supplied SMPTE subtitle or caption XML \
+    cannot be split across reels: give an SRT, or build one reel";
+
 /// How to handle right-to-left (Hebrew/Arabic) subtitle text (dom#860).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum RtlMode {
@@ -598,9 +601,7 @@ pub fn plan_reel_subtitles(
     stage_dir: &Path,
 ) -> Result<ReelSubtitlePlan, String> {
     if detect_subtitle_kind(input)? == SubtitleInputKind::DcpXml {
-        return Err(
-            "reel splitting cannot re-time a supplied SMPTE subtitle XML; supply SRT or a parsable format".into(),
-        );
+        return Err(SUPPLIED_XML_REFUSED_ON_SPLIT.to_string());
     }
     let parsed = load_styled_cues(input, f64::from(fps))?;
     warn_dropped_override_tags(&parsed.warnings);
