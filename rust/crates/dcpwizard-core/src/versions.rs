@@ -897,19 +897,16 @@ pub(crate) fn wrap_subtitle_xml(
     let name = format!("{prefix}_{uuid}.mxf");
     let path = config.output_dir.join(&name);
     let key = mint_key(config, KeyType::Mdsk, &uuid.to_string())?;
-    let wrapped = crate::mxf_wrap::wrap_timed_text_resources(
+    let track = crate::supplied_xml::wrap_supplied_xml(
         xml_path,
-        &[],
+        &config.subtitle_opts,
         &path,
         fps,
         Some(*uuid.as_bytes()),
         reel_frames,
         key.as_ref().map(crate::reel::mxf_enc),
-    );
-    let Some(track) = wrapped else {
-        tracing::error!("Failed to wrap {prefix} MXF");
-        return Err(());
-    };
+    )
+    .map_err(|error| tracing::error!("{error}"))?;
     register_asset(pkl, am, &uuid.to_string(), &name, &path);
     Ok(WrappedTimedText {
         id: uuid.to_string(),

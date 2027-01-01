@@ -344,15 +344,16 @@ fn build_subtitle_burn(
     })
 }
 
-/// Read a timed-text input the way the wrap will, so a file the packager cannot
-/// use is refused before the encode instead of after it. Supplied SMPTE DCST is
-/// wrapped unchanged, so detecting the kind is all the reading it gets.
-pub fn check_timed_text_readable(path: &Path, fps: u32, font: Option<&Path>) -> Result<(), String> {
+pub fn check_timed_text_readable(
+    path: &Path,
+    fps: u32,
+    options: &SubtitleOptions,
+) -> Result<(), String> {
     if detect_subtitle_kind(path)? == SubtitleInputKind::DcpXml {
-        return Ok(());
+        return crate::supplied_xml::check_resources(path, options);
     }
     let cues = load_styled_cues(path, f64::from(fps))?.cues;
-    if let Some(font_path) = font_to_embed(font, &cues)? {
+    if let Some(font_path) = font_to_embed(options.font_path.as_deref(), &cues)? {
         let bytes = std::fs::read(&font_path)
             .map_err(|e| format!("read font {}: {e}", font_path.display()))?;
         check_font_covers(&font_path, &bytes, &cues)?;
@@ -457,9 +458,11 @@ fn font_to_embed(font: Option<&Path>, cues: &[StyledCue]) -> Result<Option<PathB
     if !cues_have_text(cues) {
         return Ok(None);
     }
-    postkit::subtitle_raster::find_system_sans_font()
-        .map(Some)
-        .ok_or_else(|| NO_FONT_TO_EMBED.to_string())
+    system_font().map(Some)
+}
+
+pub(crate) fn system_font() -> Result<PathBuf, String> {
+    postkit::subtitle_raster::find_system_sans_font().ok_or_else(|| NO_FONT_TO_EMBED.to_string())
 }
 
 /// Write the DCST for `cues` to `out` and stage the ancillary resources the
@@ -526,6 +529,16 @@ fn build_embedded_font(
     no_subset: bool,
     stage: &Path,
 ) -> Result<(PathBuf, [u8; 16]), String> {
+    std::fs::write(stage, font_bytes_to_embed(font_path, cues, no_subset)?)
+        .map_err(|e| format!("write font {}: {e}", stage.display()))?;
+    Ok((stage.to_path_buf(), *uuid::Uuid::new_v4().as_bytes()))
+}
+
+pub(crate) fn font_bytes_to_embed(
+    font_path: &Path,
+    cues: &[StyledCue],
+    no_subset: bool,
+) -> Result<Vec<u8>, String> {
     let bytes =
         std::fs::read(font_path).map_err(|e| format!("read font {}: {e}", font_path.display()))?;
     check_font_covers(font_path, &bytes, cues)?;
@@ -539,15 +552,18 @@ fn build_embedded_font(
         postkit::font_subset::subset_font(&bytes, used.iter().copied())
             .map_err(|e| format!("font subset failed: {e}"))?
     };
-    if out_bytes.len() > FONT_SIZE_LIMIT {
+    check_font_size(&out_bytes)?;
+    Ok(out_bytes)
+}
+
+pub(crate) fn check_font_size(font: &[u8]) -> Result<(), String> {
+    if font.len() > FONT_SIZE_LIMIT {
         return Err(format!(
             "embedded font is {} bytes, over the SMPTE 640 KB limit; subset it or use a smaller font",
-            out_bytes.len()
+            font.len()
         ));
     }
-    std::fs::write(stage, &out_bytes)
-        .map_err(|e| format!("write font {}: {e}", stage.display()))?;
-    Ok((stage.to_path_buf(), *uuid::Uuid::new_v4().as_bytes()))
+    Ok(())
 }
 
 /// Assign an asset id to each distinct bitmap image referenced by the cues,
@@ -1117,7 +1133,7 @@ fn render_line(runs: &[StyledRun], track_font_size: u32) -> String {
     };
     let mut s = String::new();
     for r in runs {
-        let esc = postkit::packaging::escape_xml(&r.text);
+        let esc = quick_xml::escape::partial_escape(&r.text);
         if plain(r) {
             s.push_str(&esc);
         } else {
@@ -1314,7 +1330,7 @@ mod trim_tests {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     const REEL_FRAMES: u64 = 240;
@@ -1458,17 +1474,21 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let srt = dir.path().join("subs.srt");
         std::fs::write(&srt, "1\n00:00:01,000 --> 00:00:02,000\nhi \u{3042}\n").unwrap();
-        let error = check_timed_text_readable(&srt, 24, Some(&fixture_font())).unwrap_err();
+        let options = SubtitleOptions {
+            font_path: Some(fixture_font()),
+            ..Default::default()
+        };
+        let error = check_timed_text_readable(&srt, 24, &options).unwrap_err();
         assert!(
             error.contains("U+3042") && error.contains("00:00:01.000"),
             "{error}"
         );
 
         std::fs::write(&srt, "1\n00:00:01,000 --> 00:00:02,000\nhi\n").unwrap();
-        check_timed_text_readable(&srt, 24, Some(&fixture_font())).unwrap();
+        check_timed_text_readable(&srt, 24, &options).unwrap();
     }
 
-    fn fixture_font() -> PathBuf {
+    pub(crate) fn fixture_font() -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/LiberationSans-Regular.ttf")
     }
 
@@ -1550,6 +1570,17 @@ mod tests {
             })
             .collect();
         assert_eq!(texts, ["first line", "  indented"]);
+
+        let quoted = [StyledCue::text(
+            0,
+            1000,
+            vec![StyledRun::plain("I'm \"here\" & <there>")],
+        )];
+        let xml = render_dcst_styled(&quoted, "en", 24, &options, None, &[], 0);
+        assert!(
+            xml.contains(">I'm \"here\" &amp; &lt;there&gt;</dcst:Text>"),
+            "{xml}"
+        );
 
         let left = SubtitleOptions {
             halign: Some("left".into()),

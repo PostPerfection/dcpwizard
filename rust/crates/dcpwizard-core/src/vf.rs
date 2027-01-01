@@ -1110,8 +1110,15 @@ fn prepare_timed_text(
         .is_some_and(|e| e.eq_ignore_ascii_case("xml"));
 
     let mut temp_dcst: Option<PathBuf> = None;
-    let mut resources = Vec::new();
+    let resources;
     let dcst_path = if is_xml {
+        match crate::supplied_xml::stage_resources(input, opts, vf_dir) {
+            Ok(staged) => resources = staged,
+            Err(e) => {
+                tracing::error!("{e}");
+                return None;
+            }
+        }
         input.to_path_buf()
     } else {
         let tmp = vf_dir.join(format!("{prefix}_{}.xml", uuid::Uuid::new_v4()));

@@ -79,6 +79,7 @@ pub mod subtitle_edit;
 pub mod subtitle_extract;
 pub mod subtitle_preview;
 pub mod subtitle_retime;
+mod supplied_xml;
 #[cfg(test)]
 pub(crate) mod test_wav;
 pub mod timeline_build;

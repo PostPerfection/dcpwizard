@@ -354,7 +354,9 @@ struct CreateSubtitleOpts {
     /// --ccap line can have 32 at most.
     #[arg(long)]
     subtitle_wrap: Option<usize>,
-    /// TTF/OTF font to embed in the subtitle track (subset to used glyphs)
+    /// TTF/OTF font to embed in the --subtitle and --ccap tracks (subset to
+    /// used glyphs). For a supplied SMPTE XML it is used where no file beside
+    /// the XML has the UUID its LoadFont names
     #[arg(long)]
     subtitle_font: Option<String>,
     /// Subtitle file rendered into the picture during the encode (SRT, ASS,

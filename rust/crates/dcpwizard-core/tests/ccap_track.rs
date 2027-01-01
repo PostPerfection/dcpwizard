@@ -145,6 +145,17 @@ fn supplied_timed_text_xml_lasts_as_long_as_the_picture() {
     let cpl = create_with_timed_text(root.path(), 72, &xml, &xml);
     assert!(cpl.contains("<MainSubtitle>") && cpl.contains(CCAP_OPEN_TAG));
     assert_every_asset_lasts(&cpl, 72);
+
+    let report = dcpdoctor_core::verify(
+        &root.path().join("dcp"),
+        &dcpdoctor_core::VerifyOptions::strict(),
+    );
+    let font_notes: Vec<_> = report
+        .notes
+        .iter()
+        .filter(|note| note.code == dcpdoctor_core::Code::SubtitleFontMissing)
+        .collect();
+    assert!(font_notes.is_empty(), "{font_notes:?}");
 }
 
 #[test]

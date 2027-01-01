@@ -275,7 +275,7 @@ pub fn resolve_container(
 
 /// Wrap a timed-text input into an MXF: SRT/styled formats are converted to
 /// DCST (cues moved onto the packaged `timing`, fonts/PNGs embedded), a supplied
-/// SMPTE DCST is wrapped unchanged. Returns the track duration, which is the
+/// SMPTE DCST is wrapped unchanged with its fonts and images. Returns the track duration, which is the
 /// reel's. Used for the
 /// closed-caption track; the open subtitle path stays inline in create_dcp.
 fn wrap_timed_text_track(
@@ -292,18 +292,16 @@ fn wrap_timed_text_track(
         .unwrap_or_else(|| std::path::Path::new("."));
     let kind = postkit::subtitle_formats::load::detect_subtitle_kind(&wrap.input_path)?;
     if kind == postkit::subtitle_formats::load::SubtitleInputKind::DcpXml {
-        return match crate::mxf_wrap::wrap_timed_text_resources(
+        return crate::supplied_xml::wrap_supplied_xml(
             &wrap.input_path,
-            &[],
+            opts,
             &wrap.output_mxf,
             wrap.frame_rate,
             wrap.asset_uuid,
             reel_frames,
             wrap.encryption,
-        ) {
-            Some(t) => Ok(t.duration),
-            None => Err("Failed to wrap timed-text MXF".into()),
-        };
+        )
+        .map(|track| track.duration);
     }
     let dcst_path = wrap.output_mxf.with_extension("dcst.xml");
     let prepared = match crate::subtitle::prepare_subtitle_track(
@@ -916,21 +914,15 @@ pub fn create_dcp_with_progress(
         };
         let track = if kind == postkit::subtitle_formats::load::SubtitleInputKind::DcpXml {
             // preserve authored SMPTE XML unchanged (placement, styling, timing)
-            let wrapped = crate::mxf_wrap::wrap_timed_text_resources(
+            crate::supplied_xml::wrap_supplied_xml(
                 subtitle_path,
-                &[],
+                &config.subtitle_opts,
                 &subtitle_mxf_path,
                 fps,
                 Some(*subtitle_uuid.as_bytes()),
                 picture_duration,
                 subtitle_key.as_ref().map(crate::reel::mxf_enc),
-            );
-            match wrapped {
-                Some(t) => t,
-                None => {
-                    return Err("Failed to wrap subtitle MXF".into());
-                }
-            }
+            )?
         } else {
             // SRT and the styled formats: convert to DCST with placement/RTL/wrap/
             // font options, shifting cues by head_frames, and embed any font/PNGs.

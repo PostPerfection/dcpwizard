@@ -794,11 +794,7 @@ fn check_timed_text(plan: &CreatePlan) -> Result<(), String> {
         .flatten()
         .filter(|path| path.exists())
     {
-        crate::subtitle::check_timed_text_readable(
-            path,
-            plan.fps,
-            plan.subtitle_options.font_path.as_deref(),
-        )?;
+        crate::subtitle::check_timed_text_readable(path, plan.fps, &plan.subtitle_options)?;
         check_supplied_xml_fits_the_picture(plan, path)?;
     }
     if let Some(ccap) = plan.ccap.as_deref().filter(|path| path.exists()) {
@@ -806,6 +802,7 @@ fn check_timed_text(plan: &CreatePlan) -> Result<(), String> {
         check_caption_size(plan, ccap, &plan.subtitle_options.for_closed_caption())?;
     }
     for ccap in plan.version_ccaps.iter().filter(|path| path.exists()) {
+        crate::subtitle::check_timed_text_readable(ccap, plan.fps, &plan.subtitle_options)?;
         check_caption_limits(ccap, plan.fps, None)?;
         let unwrapped = crate::subtitle::SubtitleOptions {
             wrap_cols: None,
@@ -1760,6 +1757,31 @@ mod tests {
         .unwrap();
         let error = check_caption_limits(&xml, 24, None).unwrap_err();
         assert!(error.contains("captions.xml"), "{error}");
+    }
+
+    #[test]
+    fn an_escaped_apostrophe_is_one_character_of_a_caption_line() {
+        let dir = tempfile::tempdir().unwrap();
+        let xml = dir.path().join("captions.xml");
+        for (letters, fits) in [(31, true), (32, false)] {
+            for apostrophe in ["'", "&apos;", "&#39;", "&#x27;"] {
+                std::fs::write(
+                    &xml,
+                    format!(
+                        "<SubtitleReel><TimeCodeRate>24</TimeCodeRate><SubtitleList><Font>\
+                         <Subtitle TimeIn=\"00:00:00:00\" TimeOut=\"00:00:00:01\">\
+                         <Text>{apostrophe}{}</Text></Subtitle></Font></SubtitleList></SubtitleReel>",
+                        "x".repeat(letters)
+                    ),
+                )
+                .unwrap();
+                assert_eq!(
+                    check_caption_limits(&xml, 24, None).is_ok(),
+                    fits,
+                    "{apostrophe} and {letters} letters"
+                );
+            }
+        }
     }
 
     /// A caption track is timed text the package carries, so burning that same

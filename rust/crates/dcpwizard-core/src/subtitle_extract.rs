@@ -249,11 +249,10 @@ fn strip_tags(s: &str) -> String {
 }
 
 pub(crate) fn unescape_xml(s: &str) -> String {
-    s.replace("&lt;", "<")
-        .replace("&gt;", ">")
-        .replace("&quot;", "\"")
-        .replace("&apos;", "'")
-        .replace("&amp;", "&")
+    match quick_xml::escape::unescape(s) {
+        Ok(text) => text.into_owned(),
+        Err(_) => s.to_string(),
+    }
 }
 
 /// Parse a subtitle time expression to milliseconds.

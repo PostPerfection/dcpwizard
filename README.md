@@ -607,7 +607,9 @@ dcpwizard create --title "My Film" --video ./j2k --audio ./audio.wav \
 # 32 characters and a caption 3 lines, and a file past either is refused before the
 # encode. --subtitle-wrap 32 wraps the lines of --ccap too. The caption XML of a reel
 # can have 262144 bytes, and captions over it are refused before the encode: split the
-# film with --reel-length.
+# film with --reel-length. A supplied SMPTE XML is packaged unchanged with the fonts and
+# images it names: put them beside it as <uuid>.ttf, <uuid>.otf or <uuid>.png. A font
+# that is not there is taken from --subtitle-font, or from the system.
 dcpwizard create --title "My Film" --video movie.mov \
     --output ./dcp --ccap captions.srt --ccap-language en
 
